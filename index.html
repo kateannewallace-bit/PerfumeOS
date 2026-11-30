@@ -4166,17 +4166,20 @@ function getComparableTags(p) {
 // Resolve a free-text perfume name (as typed in "Smells like" / "Not like") to a
 // perfume in the collection — same matching the modal uses for its chips.
 function resolvePerfumeName(name, perfumes) {
-  const nl = (name || '').trim().toLowerCase();
+  // Straighten curly apostrophes on both sides: iPhone/Mac Smart Punctuation turns a
+  // typed ' into ’, so "L’Heure Bleue" used to match nothing against stored "L'Heure Bleue".
+  const lc = s => (s || '').toLowerCase().replace(/[‘’ʼ´`]/g, "'");
+  const nl = lc(name).trim();
   if (!nl || !perfumes) return null;
   // Normalise separators so "Le Labo Rose 31" matches stored "Le Labo — Rose 31".
-  const norm = s => (s || '').toLowerCase().replace(/\s*[—–-]\s*/g, ' ').replace(/\s+/g, ' ').trim();
+  const norm = s => lc(s).replace(/\s*[—–-]\s*/g, ' ').replace(/\s+/g, ' ').trim();
   const q1 = norm(name);
   const wordEnd = (str, sub) => { const i = str.indexOf(sub); if (i === -1) return false; const a = str[i + sub.length]; return a === undefined || /[\s\-'(]/.test(a); };
   return perfumes.find(q => norm(q.fullName) === q1)
-      || perfumes.find(q => (q.name || '').toLowerCase() === nl)
+      || perfumes.find(q => lc(q.name) === nl)
       || perfumes.find(q => norm(q.fullName).endsWith(q1))
       || perfumes.find(q => wordEnd(norm(q.fullName), q1))
-      || perfumes.find(q => wordEnd((q.name || '').toLowerCase(), nl))
+      || perfumes.find(q => wordEnd(lc(q.name), nl))
       || null;
 }
 
@@ -5711,23 +5714,9 @@ function Modal({ p, onClose, onEdit, onResetToSeed, hasEdits, perfumes, onNaviga
       )}
       {p.notes && <><div className="sec-lbl">Notes</div><p className="notes-body">{p.notes}</p></>}
       {p.smellsLike && p.smellsLike.length > 0 && (() => {
-        const resolvedLinks = (p.smellsLike || []).map(name => {
-          const nl = name.trim().toLowerCase();
-          const wordEnd = (str, sub) => {
-            const i = str.indexOf(sub);
-            if (i === -1) return false;
-            const after = str[i + sub.length];
-            return after === undefined || /[\s\-\'\(]/.test(after);
-          };
-          const found = (perfumes && perfumes.length) ? (
-            perfumes.find(q => q.fullName.toLowerCase() === nl) ||
-            perfumes.find(q => q.name.toLowerCase() === nl) ||
-            perfumes.find(q => q.fullName.toLowerCase().endsWith(nl)) ||
-            perfumes.find(q => wordEnd(q.fullName.toLowerCase(), nl)) ||
-            perfumes.find(q => wordEnd(q.name.toLowerCase(), nl))
-          ) : null;
-          return { name, found };
-        });
+        // Same resolver Similar uses, so a chip links whenever the name pins a match
+        // (this used to be a private copy that never learned "House Name" without the —).
+        const resolvedLinks = (p.smellsLike || []).map(name => ({ name, found: resolvePerfumeName(name, perfumes) }));
         return <div style={{marginBottom:12}}>
           <div className="sec-lbl" style={{marginBottom:6}}>Smells like</div>
           <div style={{display:"flex",flexWrap:"wrap",gap:6}}>
