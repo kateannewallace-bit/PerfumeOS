@@ -1405,6 +1405,9 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   transition: all 0.1s;
 }
 .ctx-chip.any { font-style: italic; }
+.ctx-chip.not.active { text-decoration: line-through; }
+.wt-not-add { display: flex; gap: 8px; margin-top: 8px; max-width: 420px; }
+.wt-not-add input { flex: 1; min-width: 0; box-sizing: border-box; min-height: 36px; padding: 6px 10px; border: 1px solid var(--border); background: #fff; font-family: inherit; font-size: 16px; color: var(--fg); }
 .wt-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px 12px; }
 .wt-filters label { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .wt-filters select, .wt-filters input { width: 100%; box-sizing: border-box; min-height: 36px; padding: 6px 10px; border: 1px solid var(--border); background: #fff; font-family: inherit; font-size: 16px; color: var(--fg); }
@@ -1829,7 +1832,7 @@ const CONFIG = {
   tagline: "Your collection, your way",
   accentColor: "#c8a97e",                     // gold (default). Try "#9b7db8" (lilac), "#8aaa80" (sage)
   publicBinId: "69ed6bc1aaba8821973a433d",    // JSONBin bin ID — legacy, used once to migrate into Supabase
-  buildVersion: "2026-11-22 · ITDDD dupe notes cleaned",   // bump on each deploy to confirm the live build
+  buildVersion: "2026-12-03 · Wear Today: Not filter",   // bump on each deploy to confirm the live build
   // Supabase backend (primary). The anon key is public by design (safe to ship in the client).
   supabaseUrl: "https://oxmcgryusgchdodbarhn.supabase.co",
   supabaseKey: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im94bWNncnl1c2djaGRvZGJhcmhuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODI2ODg2NDksImV4cCI6MjA5ODI2NDY0OX0.4hK_nBi0nXhs0sKb_O12jfc2V5fdYFCJI48D6PHszzw",
@@ -2971,6 +2974,22 @@ const CATEGORIES = [
 const RECATEGORIZE = {
   "Victoria Beckham — Suite 302": "Leather", // leather and cigarettes; the cherry is only a fading opening
   // Synced from kate.html (By Genre) — keep the two lists the same.
+  "Lempicka Paris — Nectar Solaire": "Tea",
+  "Lempicka Paris — Fleur d'Agrume": "Neroli & Orange Blossom",
+  "In The Drydown Decants — Maison Francis Kurkdjian 724 (dupe)": "Classic Floral Aldehyde",
+  "In The Drydown Decants — Ex Nihilo Fleur Narcotique (dupe)": "Peach",
+  "In The Drydown Decants — Louis Vuitton Attrape-rêves (dupe)": "Sweet Gourmand",
+  "In The Drydown Decants — Parfums de Marly Delina (dupe)": "Young Florals",
+  "In The Drydown Decants — Viktor & Rolf Flowerbomb Ruby Orchid (dupe)": "Young Florals",
+  "Xerjoff — Elle Anniversary": "Young Florals",
+  "Jacques Fath — Lilas Exquis": "Young Florals",
+  "Jacques Fath — Les Frivolités": "Rose",
+  "Jacques Fath — Musc Couture": "Skin Musk & Ambergris",
+  "Jacques Fath — Vetiver Gris": "Citrus-Vetiver",
+  "Jacques Fath — Bel Ambre": "Amber",
+  "Jacques Fath — Curacao Bay": "Salt, Stone & Cold Water",
+  "Jacques Fath — Green Water": "Bitter Citrus & Cologne",
+  "Jacques Fath — L'Iris de Fath": "Iris",
   "The Maker — Dream": "Sweet Gourmand",
   "The Maker — Revel": "Tart Fruit",
   "The Maker — Lover": "Fig",
@@ -9135,6 +9154,38 @@ function familyWords(p) {
   return [...out];
 }
 
+// ── "Not" filter: does this perfume count as <word>? ──
+// Checks its family, its genre, its notes and its house. A note counts when the word is what
+// the note IS ("Turkish rose" is rose) and not just how it starts ("orange blossom" isn't orange).
+const NOT_QUICK = ["gourmand", "vanilla", "floral", "fruity", "citrus", "amber", "woody", "musk", "smoky", "leather"];
+// Musk and amber sit in the base of nearly everything, so these two go by family and genre only.
+const NOT_FAMILY_ONLY = new Set(["musk", "amber"]);
+// Dessert notes make something gourmand even when its family doesn't say so. Read from the
+// notes as written, because the tidied list files hazelnut under praline and sugar under caramel.
+// Honey, licorice, hazelnut, milk and cacao are left off on purpose: plenty of dry florals,
+// woods and leathers have them.
+const DESSERT_NOTE = /\b(praline|caramel|chocolate|marshmallow|cotton candy|candy apple|toffee|butterscotch|pink sugar|spun sugar|maple syrup|cake|cookie|marzipan|nougat|macaron|meringue|whipped cream|chantilly|custard|ice cream)\b/;
+// This genre is powdery almond-violet-anise as much as dessert (Après L'Ondée, L'Heure Bleue),
+// so being in it isn't enough: the family or a dessert note has to say gourmand too.
+const NOT_LOOSE_GENRE = "Lolita Lempicka–Adjacent Gourmands";
+const notNorm = x => (x || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[’‘]/g, "'").trim().replace(/\s+/g, " ");
+const notStem = x => x.replace(/ (absolute|accord|beans?|extract|petals?|essence|oil|note|notes)$/, "").replace(/([^s])s$/, "$1");
+const notAlias = x => notNorm(FAMILY_ALIAS[x] || x);
+function isKindOf(e, word) {
+  const w = notNorm(word);
+  if (!w) return false;
+  const alias = notAlias(w), st = notStem(w);
+  const ends = x => { const t = notStem(x); return t === st || t.endsWith(" " + st); };
+  if (notNorm(e.p.house) === w || notNorm(e.genre) === w) return true;
+  if (e.fams.some(x => notNorm(x) === alias)) return true;
+  if (notNorm(e.p.family).split(/[,;\/]+/).some(x => ends(x.trim()))) return true;
+  if (!(st === "gourmand" && e.genre === NOT_LOOSE_GENRE) && notNorm(e.genre).split(/[,&–-]+/).some(x => ends(x.trim()) || notAlias(x.trim().split(" ").pop()) === alias)) return true;
+  if (NOT_FAMILY_ONLY.has(alias)) return false;
+  if (st === "gourmand" && DESSERT_NOTE.test(notNorm(e.p.rawNotes))) return true;
+  for (const n of e.notes) if (ends(notNorm(n))) return true;
+  return false;
+}
+
 function WearTodayView({ onSelect, wearStats, perfumes }) {
   const [season, setSeason] = useState(() => {
     const m = new Date().getMonth();
@@ -9156,6 +9207,9 @@ function WearTodayView({ onSelect, wearStats, perfumes }) {
   const [fNote, setFNote] = useState("");
   const [fFamily, setFFamily] = useState("");
   const [fGenre, setFGenre] = useState("");
+  // "Not gourmand": kinds to leave out entirely.
+  const [nots, setNots] = useState([]);
+  const [notText, setNotText] = useState("");
 
   const enriched = useMemo(() => enrich(perfumes, wearStats), [wearStats, perfumes]);
 
@@ -9163,7 +9217,7 @@ function WearTodayView({ onSelect, wearStats, perfumes }) {
   const untriedCount = useMemo(() => enriched.filter(p => !p.tried && p.status !== "Avoid").length, [enriched]);
   // Per-perfume pieces, computed once per mode: which seasons / vibes / occasions it fits
   // (and how well), plus its non-context score. Every combination is then just a sum.
-  const pool = useMemo(() => {
+  const fullPool = useMemo(() => {
     const day = new Date().toISOString().slice(0, 10);
     const jitter = (id) => { let h = 0; const s = day + id; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return (Math.abs(h) % 100) / 100; };
     const eligible = enriched
@@ -9207,6 +9261,26 @@ function WearTodayView({ onSelect, wearStats, perfumes }) {
         return { p, base, newBonus, sc, oc, vc, notes, fams: familyWords(p), genre: kateCategorize(p) };
       });
   }, [enriched, mode, rotate]);
+
+  // Anything on the "Not" list is gone before ranking, so Top Picks and the dropdowns below
+  // are all worked out from what's left.
+  const pool = useMemo(() => nots.length ? fullPool.filter(e => !nots.some(w => isKindOf(e, w))) : fullPool, [fullPool, nots]);
+  const notOptions = useMemo(() => {
+    const m = new Map();
+    const inc = k => m.set(k, (m.get(k) || 0) + 1);
+    for (const e of fullPool) for (const k of new Set([...e.fams, ...e.notes, e.genre, e.p.house])) inc(k);
+    return [...m.keys()].sort((a, b) => a.localeCompare(b));
+  }, [fullPool]);
+  const toggleNot = w => setNots(xs => xs.includes(w) ? xs.filter(x => x !== w) : [...xs, w]);
+  const notTyped = notText.trim().replace(/^not\s+/i, "");
+  const notKnown = useMemo(() => !!notTyped && fullPool.some(e => isKindOf(e, notTyped)), [fullPool, notTyped]);
+  const addNot = () => {
+    if (!notKnown) return;
+    const quick = NOT_QUICK.find(q => q === notAlias(notNorm(notTyped)));
+    const w = quick || notTyped;
+    setNots(xs => xs.some(x => notNorm(x) === notNorm(w)) ? xs : [...xs, w]);
+    setNotText("");
+  };
 
   // Narrowing filters. Each dropdown's options come from perfumes matching the OTHER
   // filters, so picking Byredo only offers notes / families / genres Byredo actually has.
@@ -9279,7 +9353,7 @@ function WearTodayView({ onSelect, wearStats, perfumes }) {
   const crowned = ranked.length > 0 && (open || ranked[0].id === frontrunners.get(`${season}|${occasion}|${vibe}`));
   const ctxLabel = [season, occasion, vibe].filter(x => x !== ANY).join(" · ")
     + (filtering ? `${season === ANY && occasion === ANY && vibe === ANY ? "" : " · "}${[fHouse, fNote.trim(), fFamily && dvTitleCase(fFamily) + " family", fGenre].filter(Boolean).join(" · ")}` : "");
-  const ctxText = ctxLabel || "anything";
+  const ctxText = (ctxLabel || "anything") + (nots.length ? ` · not ${nots.join(" or ")}` : "");
 
   const top = crowned ? ranked[0] : null;
 
@@ -9327,6 +9401,20 @@ function WearTodayView({ onSelect, wearStats, perfumes }) {
     </div>
 
     <div className="context-group">
+      <div className="context-group-label">Not (leave these out)</div>
+      <div className="context-chips">
+        {[...NOT_QUICK, ...nots.filter(w => !NOT_QUICK.includes(w))].map(w => <button key={w} aria-pressed={nots.includes(w)} className={`ctx-chip not ${nots.includes(w) ? "active" : ""}`} onClick={() => toggleNot(w)}>{NOT_QUICK.includes(w) ? dvTitleCase(w) : w}</button>)}
+      </div>
+      <form className="wt-not-add" onSubmit={e => { e.preventDefault(); addNot(); }}>
+        <input list="wt-nots" aria-label="Something else to leave out" value={notText} onChange={e => setNotText(e.target.value)} placeholder="Or type a note, house…" autoComplete="off" />
+        <datalist id="wt-nots">{notOptions.map(k => <option key={k} value={k} />)}</datalist>
+        <button type="submit" className="ctx-chip" disabled={!notKnown} style={notKnown ? undefined : { opacity: 0.5 }}>Leave out</button>
+      </form>
+      {notTyped.length > 2 && !notKnown && <div className="wt-hint">Nothing here is listed as “{notTyped}”.</div>}
+      {nots.length > 0 && <div className="wt-hint">Leaving out {fullPool.length - pool.length} of {fullPool.length} {mode === "new" ? "untried " : ""}perfumes · <button className="linklike" onClick={() => setNots([])}>Clear</button></div>}
+    </div>
+
+    <div className="context-group">
       <div className="context-group-label">Narrow it down (optional)</div>
       <div className="wt-filters">
         <label><span className="mini-lbl">House</span>
@@ -9360,7 +9448,7 @@ function WearTodayView({ onSelect, wearStats, perfumes }) {
     </div>}
     {mode === "new" && <div style={{marginBottom: 28}} />}
 
-    {ranked.length === 0 && <div className="empty">Nothing {mode === "new" ? "untried " : ""}fits {ctxText}. {filtering ? "Try “Any” for season, occasion or vibe." : "Try a different vibe or occasion."}</div>}
+    {ranked.length === 0 && <div className="empty">Nothing {mode === "new" ? "untried " : ""}fits {ctxText}. {filtering ? "Try “Any” for season, occasion or vibe." : nots.length ? "Try leaving out less, or a different vibe or occasion." : "Try a different vibe or occasion."}</div>}
     {ranked.length > 0 && !top && <div className="empty">No {mode === "new" ? "untried " : ""}perfume has {ctxText} as its single best fit, so there's no Top Pick for this one. These all fit:</div>}
     {top && ranked.length < 4 && <div className="empty" style={{paddingTop: 0}}>Only {ranked.length} {mode === "new" ? "untried " : ""}perfume{ranked.length === 1 ? "" : "s"} fit{ranked.length === 1 ? "s" : ""} this combination.</div>}
 
