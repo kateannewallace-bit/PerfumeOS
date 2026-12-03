@@ -1832,7 +1832,7 @@ const CONFIG = {
   tagline: "Your collection, your way",
   accentColor: "#c8a97e",                     // gold (default). Try "#9b7db8" (lilac), "#8aaa80" (sage)
   publicBinId: "69ed6bc1aaba8821973a433d",    // JSONBin bin ID — legacy, used once to migrate into Supabase
-  buildVersion: "2026-12-03 · Wear Today: Not filter",   // bump on each deploy to confirm the live build
+  buildVersion: "2026-12-03 · Wear Today: Not = sweet gourmand only",   // bump on each deploy to confirm the live build
   // Supabase backend (primary). The anon key is public by design (safe to ship in the client).
   supabaseUrl: "https://oxmcgryusgchdodbarhn.supabase.co",
   supabaseKey: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im94bWNncnl1c2djaGRvZGJhcmhuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODI2ODg2NDksImV4cCI6MjA5ODI2NDY0OX0.4hK_nBi0nXhs0sKb_O12jfc2V5fdYFCJI48D6PHszzw",
@@ -9157,17 +9157,20 @@ function familyWords(p) {
 // ── "Not" filter: does this perfume count as <word>? ──
 // Checks its family, its genre, its notes and its house. A note counts when the word is what
 // the note IS ("Turkish rose" is rose) and not just how it starts ("orange blossom" isn't orange).
-const NOT_QUICK = ["gourmand", "vanilla", "floral", "fruity", "citrus", "amber", "woody", "musk", "smoky", "leather"];
+const NOT_QUICK = ["sweet gourmand", "vanilla", "floral", "fruity", "citrus", "amber", "woody", "musk", "smoky", "leather"];
 // Musk and amber sit in the base of nearly everything, so these two go by family and genre only.
 const NOT_FAMILY_ONLY = new Set(["musk", "amber"]);
-// Dessert notes make something gourmand even when its family doesn't say so. Read from the
-// notes as written, because the tidied list files hazelnut under praline and sugar under caramel.
-// Honey, licorice, hazelnut, milk and cacao are left off on purpose: plenty of dry florals,
-// woods and leathers have them.
-const DESSERT_NOTE = /\b(praline|caramel|chocolate|marshmallow|cotton candy|candy apple|toffee|butterscotch|pink sugar|spun sugar|maple syrup|cake|cookie|marzipan|nougat|macaron|meringue|whipped cream|chantilly|custard|ice cream)\b/;
-// This genre is powdery almond-violet-anise as much as dessert (Après L'Ondée, L'Heure Bleue),
-// so being in it isn't enough: the family or a dessert note has to say gourmand too.
-const NOT_LOOSE_GENRE = "Lolita Lempicka–Adjacent Gourmands";
+// "Not gourmand" means the vanilla-sugar desserts, not everything with a praline in it. So it goes
+// by the Sweet Gourmand genre, plus anything filed elsewhere that piles up two or more sugar notes
+// on vanilla or tonka (Whipped Cherry, Annabel's Birthday Cake). The family field is ignored here:
+// it says gourmand on Gypsy Water, Le Lion and Borneo 1834.
+// Marzipan isn't counted: cherry-almond (A Little Secret) is a love, not a sugar problem.
+const SUGAR_NOTE = /\b(praline|caramel|chocolate|marshmallow|cotton candy|candied|candy|toffee|butterscotch|sugar|maple syrup|cake|cookie|nougat|macaron|meringue|whipped|chantilly|custard|ice cream)/g;
+function isSugarBomb(e) {
+  if (e.genre === "Sweet Gourmand") return true;
+  const raw = notNorm(e.p.rawNotes);
+  return new Set(raw.match(SUGAR_NOTE) || []).size >= 2 && (/vanilla|tonka/.test(raw) || e.fams.includes("gourmand"));
+}
 const notNorm = x => (x || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[’‘]/g, "'").trim().replace(/\s+/g, " ");
 const notStem = x => x.replace(/ (absolute|accord|beans?|extract|petals?|essence|oil|note|notes)$/, "").replace(/([^s])s$/, "$1");
 const notAlias = x => notNorm(FAMILY_ALIAS[x] || x);
@@ -9175,13 +9178,13 @@ function isKindOf(e, word) {
   const w = notNorm(word);
   if (!w) return false;
   const alias = notAlias(w), st = notStem(w);
+  if (st === "gourmand" || st === "sweet gourmand") return isSugarBomb(e);
   const ends = x => { const t = notStem(x); return t === st || t.endsWith(" " + st); };
   if (notNorm(e.p.house) === w || notNorm(e.genre) === w) return true;
   if (e.fams.some(x => notNorm(x) === alias)) return true;
   if (notNorm(e.p.family).split(/[,;\/]+/).some(x => ends(x.trim()))) return true;
-  if (!(st === "gourmand" && e.genre === NOT_LOOSE_GENRE) && notNorm(e.genre).split(/[,&–-]+/).some(x => ends(x.trim()) || notAlias(x.trim().split(" ").pop()) === alias)) return true;
+  if (notNorm(e.genre).split(/[,&–-]+/).some(x => ends(x.trim()) || notAlias(x.trim().split(" ").pop()) === alias)) return true;
   if (NOT_FAMILY_ONLY.has(alias)) return false;
-  if (st === "gourmand" && DESSERT_NOTE.test(notNorm(e.p.rawNotes))) return true;
   for (const n of e.notes) if (ends(notNorm(n))) return true;
   return false;
 }
@@ -9276,7 +9279,7 @@ function WearTodayView({ onSelect, wearStats, perfumes }) {
   const notKnown = useMemo(() => !!notTyped && fullPool.some(e => isKindOf(e, notTyped)), [fullPool, notTyped]);
   const addNot = () => {
     if (!notKnown) return;
-    const quick = NOT_QUICK.find(q => q === notAlias(notNorm(notTyped)));
+    const quick = NOT_QUICK.find(q => q === notAlias(notNorm(notTyped)) || (q === "sweet gourmand" && /^gourmands?$/i.test(notTyped)));
     const w = quick || notTyped;
     setNots(xs => xs.some(x => notNorm(x) === notNorm(w)) ? xs : [...xs, w]);
     setNotText("");
