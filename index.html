@@ -776,6 +776,11 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .take-num { font-size: 12px; color: var(--fg-soft); }
 .take-line { font-size: 13px; color: var(--fg-mute); margin: 3px 0; line-height: 1.4; }
 .take-line.flag { color: #a0605c; }
+.claude-take { margin: 8px 0 4px; }
+.claude-take .take-sub { margin-top: 4px; }
+.ct-date { text-transform: none; letter-spacing: 0; }
+.ct-text { font-size: 13.5px; line-height: 1.5; color: var(--fg); }
+.take-summary { margin-top: 8px; }
 .take-sub { font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--fg-soft); margin: 10px 0 6px; }
 .take-similar { display: flex; flex-wrap: wrap; gap: 6px; }
 .sim-chip { background: #fff; border: 1px solid var(--border-soft); border-radius: 999px; padding: 4px 10px; font: inherit; font-size: 12px; color: var(--fg-mute); cursor: pointer; text-align: left; }
@@ -2756,6 +2761,8 @@ function normalizePerfume(p) {
     safeReview: p.srv || "",
     trevorSelfScore: computeTrevorSelf(buildTagsFromText(p.no || "", p.f || ""), primary),
     mood: p.m || "Classic", myNotes: p.mn || "",
+    // Claude's researched take from /add-perfume: { d: date, t: text } (field ctk).
+    claudeTake: p.ctk || null,
     // Gender: explicit field from data (p.g) → name inference → null (unknown)
     gender: p.g || inferGenderFromName(p.n || "") || null,
     oud: p.oud || null,
@@ -5538,6 +5545,24 @@ function CharacterLines({ ch }) {
 
 const tlSign = v => (v > 0 ? "+" : v < 0 ? "−" : "±") + Math.abs(v).toFixed(1);
 const tlTone = v => v >= 0.05 ? "up" : v <= -0.05 ? "down" : "";
+// Plain-English version of the ledger: what actually moved the number, biggest first.
+function takeSummary(p, why, take) {
+  if (!why || why.mean == null) return null;
+  const parts = [];
+  const sims = (why.similar || []).slice(0, 2).map(s => `${s.name} (${s.rating})`);
+  const nb = why.knnAvg != null
+    ? `the ${why.knnN} perfumes most like it that you've rated average ${why.knnAvg}` + (sims.length ? `, led by ${sims.join(" and ")}` : "") + (() => { const r = why.similar && why.similar[0] && why.similar[0].reasons; const n = r && r.split(" · ")[0]; return n && n.startsWith("shares ") ? ` (it ${n})` : ""; })()
+    : "nothing you've rated is close enough to lean on";
+  parts.push({ w: Math.abs(why.knnPull || 0) + 0.01, s: nb });
+  if (why.houseN > 0) parts.push({ w: Math.abs(why.housePull || 0), s: `you average ${why.houseAvg} across ${why.houseN} from ${p.house}` + (why.houseN < 4 ? " (only a few, so it counts a little)" : "") });
+  for (const f of why.flags || []) parts.push({ w: Math.abs(f.w), s: `it trips your ${f.label.toLowerCase()} flag` + (f.avg != null ? ` (your ${f.n} like this average ${f.avg})` : "") });
+  parts.sort((a, b) => b.w - a.w);
+  const dir = take >= why.mean + 0.15 ? "above" : take <= why.mean - 0.15 ? "below" : "right at";
+  const s = parts.map(x => x.s);
+  const body = s.length === 1 ? s[0] : s.slice(0, -1).join("; ") + "; and " + s[s.length - 1];
+  return `${takeLabel(take)}, ${dir} your ${why.mean.toFixed(1)} average, because ${body}.`;
+}
+
 function TakeBox({ p, why, take, onNavigate, perfumes }) {
   if (take == null) return null;
   const label = takeLabel(take);
@@ -5549,6 +5574,11 @@ function TakeBox({ p, why, take, onNavigate, perfumes }) {
       <span className="take-num">predicted ~{take.toFixed(1)}</span>
     </div>
     {rated && <div className="take-line">You rated it {p.rating}. The prediction leaves your own rating out, so you can see how it would have guessed.</div>}
+    {p.claudeTake && p.claudeTake.t && <div className="claude-take">
+      <div className="take-sub">Claude's take{p.claudeTake.d ? <span className="ct-date"> · researched {p.claudeTake.d}</span> : null}</div>
+      <div className="ct-text">{p.claudeTake.t}</div>
+    </div>}
+    {(() => { const sm = takeSummary(p, why, take); return sm ? <div className="take-line take-summary">{sm}</div> : null; })()}
     {why.mean != null ? <>
       <div className="take-sub">How it got there</div>
       <div className="take-ledger">
@@ -8998,9 +9028,13 @@ function buildTakeModel(list) {
       theme: ranked.length ? ranked[0][0] : null, top3: ranked.slice(0, 3).map(x => x[0]),
       flags: TASTE_FLAGS.filter(f => f.test(p, text, genre)).map(f => f.k) };
   };
+  // Ratings left out of every average and neighbour list. Le Labo Oud 27 is "a truly
+  // vile outlier" and shouldn't drag down Le Labo, oud or her overall mean (Katie, 2026-12-08).
+  const TAKE_OUTLIERS = new Set([350]);
   const rated = [];
   for (const p of list) {
     const r = Number(p.rating);
+    if (TAKE_OUTLIERS.has(p.id)) continue;
     if (p.tried && p.rating != null && p.rating !== "" && !isNaN(r)) rated.push({ p, r, key: pfNoteKey(p), ...prep(p) });
   }
   const mean = rated.length ? rated.reduce((s, x) => s + x.r, 0) / rated.length : 7.5;

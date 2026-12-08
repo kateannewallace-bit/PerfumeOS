@@ -81,6 +81,15 @@ Process:
    for how something actually wears (drydown, projection, and execution
    quality matter as much as the ingredient list), so frame it as a lean
    she can weigh, not a verdict.
+5. **Save the take on the record** as `ctk`, so it shows on the card under
+   "Claude's take": `"ctk": {"d": "YYYY-MM-DD", "t": "..."}`. Write `t` as
+   2–4 plain sentences in second person: start with the lean ("Likely a
+   love.", "Could go either way.", "Risky."), then the specific comparables
+   with her ratings and quoted words, then the main risk, plus what reviewers
+   say if you read reviews. No markdown, links or logistics (genre moves,
+   commits); those stay in chat. Write it into `perfume-data.js` with the
+   json-module edit in Step 2, like any other field. If you redo a take for
+   an existing perfume, replace its `ctk` with the new one and today's date.
 
 ## Step 2 — Never hand-edit the file with sed/regex
 
