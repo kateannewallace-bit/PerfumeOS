@@ -8825,11 +8825,23 @@ function characterWords(ch, n = 2) {
 }
 
 const SUGARY = ["maltol", "cotton candy", "candy floss", "caramel", "praline", "marshmallow", "toffee", "butterscotch", "meringue", "sugar", "sugared", "candy", "dulce de leche", "cupcake", "cake", "cookie", "biscuit", "nougat", "syrup", "brown sugar", "honey", "chocolate", "cocoa"];
+// Candy-shop notes: the ones that make a perfume read as dessert, not just warm.
+const CONFECTION = ["maltol", "cotton candy", "candy floss", "praline", "caramel", "marshmallow", "toffee", "butterscotch", "dulce de leche", "meringue", "candy", "nougat", "cupcake", "brown sugar", "syrup"];
 const TASTE_FLAGS = [
-  // -1.0, was -0.35: "I hate it" (Katie, 2026-12-08). Her 34 sweet-flagged ratings
-  // (incl. diary) average 6.1 against 7.6 overall, but were predicted ~6.8; -1.0 lands on 6.1.
+  // -1.0, was -0.35: "I hate it" (Katie, 2026-12-08).
+  // The test used to fire on the By Genre "Sweet Gourmand" category alone, which caught
+  // her loves (Attrape-rêves 9, Mon Guerlain, Eau de Coton, Tonka Impériale 8) alongside
+  // her hates. Now it needs real confectionery: maltol, two confection notes, three
+  // sugary notes, or one confection note in a Sweet Gourmand. One caramel accent in a
+  // cherry or incense scent (A Little Secret 10, Fille en aiguilles 9) doesn't count.
+  // Backtested on her 599 ratings: 18 flagged, averaging 6.0 against 7.6 overall;
+  // -1.0 predicts them at 6.0. Iris Cartagena Extrait stays flagged — "truly foody".
   { k: "sweet", label: "Sweet gourmand", w: -1.0,
-    test: (p, t, g) => g === "Sweet Gourmand" || SUGARY.filter(w => pfHas(t.replace(/candied violets?/g, ""), w)).length >= 3 },
+    test: (p, t, g) => {
+      t = t.replace(/candied violets?/g, "");
+      const conf = CONFECTION.filter(w => pfHas(t, w)).length;
+      return pfHas(t, "maltol") || conf >= 2 || SUGARY.filter(w => pfHas(t, w)).length >= 3 || (conf >= 1 && g === "Sweet Gourmand");
+    } },
   { k: "lact", label: "Milky / lactonic", w: -0.5,
     test: (p, t) => ["milk", "milky", "lactonic", "lactone", "lactones", "condensed milk", "butter", "buttery"].some(w => pfHas(t, w)) },
   { k: "cheap", label: "Could smell cheap", w: -0.8,
