@@ -780,6 +780,14 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .take-similar { display: flex; flex-wrap: wrap; gap: 6px; }
 .sim-chip { background: #fff; border: 1px solid var(--border-soft); border-radius: 999px; padding: 4px 10px; font: inherit; font-size: 12px; color: var(--fg-mute); cursor: pointer; text-align: left; }
 .sim-chip:hover { border-color: var(--gold); }
+.sim-why { display: block; font-size: 11px; color: var(--fg-soft); margin-top: 1px; }
+.take-ledger { display: grid; gap: 3px; font-size: 13px; color: var(--fg-mute); }
+.tl-row { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: baseline; line-height: 1.4; }
+.tl-why { color: var(--fg-soft); font-size: 12px; }
+.tl-v { font-variant-numeric: tabular-nums; text-align: right; min-width: 36px; }
+.tl-v.up { color: #5f7f56; } .tl-v.down { color: #a0605c; }
+.tl-total { border-top: 1px solid var(--border-soft); padding-top: 4px; margin-top: 2px; color: var(--fg); font-weight: 600; }
+.tl-context { margin-top: 8px; }
 .sim-r { font-weight: 700; color: var(--fg); margin-left: 2px; }
 .char-lines { display: grid; gap: 7px; margin: 6px 0 4px; }
 .char-row { display: grid; grid-template-columns: 96px 1fr 96px; align-items: center; gap: 8px; font-size: 12px; color: var(--fg-soft); }
@@ -5528,6 +5536,8 @@ function CharacterLines({ ch }) {
   </div>;
 }
 
+const tlSign = v => (v > 0 ? "+" : v < 0 ? "−" : "±") + Math.abs(v).toFixed(1);
+const tlTone = v => v >= 0.05 ? "up" : v <= -0.05 ? "down" : "";
 function TakeBox({ p, why, take, onNavigate, perfumes }) {
   if (take == null) return null;
   const label = takeLabel(take);
@@ -5539,9 +5549,28 @@ function TakeBox({ p, why, take, onNavigate, perfumes }) {
       <span className="take-num">predicted ~{take.toFixed(1)}</span>
     </div>
     {rated && <div className="take-line">You rated it {p.rating}. The prediction leaves your own rating out, so you can see how it would have guessed.</div>}
-    {why.houseAvg != null && <div className="take-line">You average <strong>{why.houseAvg}</strong> for {p.house} ({why.houseN} rated)</div>}
-    {why.houseAvg == null && p.house && <div className="take-line">You haven't rated anything else from {p.house} yet</div>}
-    {why.flags.map(f => <div key={f.k} className="take-line flag">{f.label}{f.avg != null ? ` — your ones like this average ${f.avg} (${f.n})` : ""}</div>)}
+    {why.mean != null ? <>
+      <div className="take-sub">How it got there</div>
+      <div className="take-ledger">
+        <div className="tl-row"><span className="tl-k">Your average rating</span><span className="tl-v">{why.mean.toFixed(1)}</span></div>
+        <div className="tl-row">
+          <span className="tl-k">Perfumes like it{why.knnAvg != null ? <span className="tl-why"> — the {why.knnN} closest you've rated average {why.knnAvg}</span> : <span className="tl-why"> — nothing close enough yet</span>}</span>
+          <span className={`tl-v ${tlTone(why.knnPull)}`}>{tlSign(why.knnPull)}</span></div>
+        {/* No house record → the house adds nothing, so it gets no row: a "nothing rated
+            from this house" line read as the reason for a low take (Katie, 2026-12-08). */}
+        {why.houseN > 0 && <div className="tl-row">
+          <span className="tl-k">{p.house || "House"}<span className="tl-why"> — you average {why.houseAvg} across {why.houseN}{why.houseN < 4 ? ", so it only counts a little" : ""}</span></span>
+          <span className={`tl-v ${tlTone(why.housePull)}`}>{tlSign(why.housePull)}</span></div>}
+        {why.flags.map(f => <div key={f.k} className="tl-row">
+          <span className="tl-k">{f.label}{f.avg != null ? <span className="tl-why"> — your {f.n} like this average {f.avg}</span> : null}</span>
+          <span className={`tl-v ${tlTone(f.w)}`}>{tlSign(f.w)}</span></div>)}
+        <div className="tl-row tl-total"><span className="tl-k">Predicted</span><span className="tl-v">{take.toFixed(1)}</span></div>
+      </div>
+      {why.genreAvg != null && <div className="take-line tl-context">For context: you average <strong>{why.genreAvg}</strong> across {why.genreN} {why.genre} (not part of the number).</div>}
+    </> : <>
+      {why.houseAvg != null && <div className="take-line">You average <strong>{why.houseAvg}</strong> for {p.house} ({why.houseN} rated)</div>}
+      {why.flags.map(f => <div key={f.k} className="take-line flag">{f.label}{f.avg != null ? ` — your ones like this average ${f.avg} (${f.n})` : ""}</div>)}
+    </>}
     {why.similar.length > 0 && <>
       <div className="take-sub">Most like it that you've rated</div>
       <div className="take-similar">
@@ -5549,6 +5578,7 @@ function TakeBox({ p, why, take, onNavigate, perfumes }) {
           const found = perfumes && perfumes.find(x => x.id === s.id);
           return <button key={s.id} className="sim-chip" onClick={() => found && onNavigate && onNavigate(found)}>
             <span className="sim-name">{s.house} {s.name}</span> <span className="sim-r">{s.rating}</span>
+            {s.reasons && <span className="sim-why">{s.reasons}</span>}
           </button>;
         })}
       </div>
@@ -8979,6 +9009,10 @@ function buildTakeModel(list) {
   rated.forEach((x, i) => { for (const [t, v] of x.feats) { if (!idx.has(t)) idx.set(t, []); idx.get(t).push(i, v); } });
   const byHouse = new Map();
   rated.forEach((x, i) => { const h = (x.p.house || "").toLowerCase(); if (!byHouse.has(h)) byHouse.set(h, []); byHouse.get(h).push(i); });
+  // Genre record — shown on the card for context only; it isn't part of the number.
+  const byGenre = new Map();
+  rated.forEach((x, i) => { if (!byGenre.has(x.genre)) byGenre.set(x.genre, []); byGenre.get(x.genre).push(i); });
+  const accLabel = new Map(ACCORDS.map(a => [a.k, a.label]));
   const flagStats = {};
   for (const f of TASTE_FLAGS) { const hits = rated.filter(x => x.flags.includes(f.k)); flagStats[f.k] = { n: hits.length, avg: hits.length ? hits.reduce((s, x) => s + x.r, 0) / hits.length : null }; }
 
@@ -9026,13 +9060,37 @@ function buildTakeModel(list) {
     let take = mean + 0.5 * (knn - mean) + 0.5 * (hm - mean);
     for (const f of TASTE_FLAGS) if (pre.flags.includes(f.k)) take += f.w;
     take = Math.round(Math.max(0, Math.min(10, take)) * 10) / 10;
+    const r1 = v => Math.round(v * 10) / 10;
+    const gs = (byGenre.get(pre.genre) || []).map(i => rated[i]).filter(x => x.key !== key);
+    // Why each neighbour counted: the defining notes they share (weighted by how much
+    // each note matters to both), same perfumer, shared accords, same genre.
+    const reasonsFor = x => {
+      const shared = [];
+      for (const [t, v] of pre.feats) { const w = x.feats.get(t); if (w) shared.push([t, Math.min(v, w)]); }
+      shared.sort((a, b) => b[1] - a[1]);
+      const out = [];
+      // "ambrox" and "ambroxan" are one material — keep only the first of a pair where
+      // one name contains the other.
+      const picked = [];
+      for (const [t] of shared) { if (picked.length >= 3) break; if (!picked.some(q => q.includes(t) || t.includes(q))) picked.push(t); }
+      if (picked.length) out.push("shares " + picked.join(", "));
+      if (pre.pfs.some(n => x.pfs.includes(n))) out.push("same perfumer");
+      for (const a of pre.acc) if (x.acc.has(a)) out.push(accLabel.get(a) || a);
+      if (x.genre === pre.genre && out.length < 3) out.push("same genre");
+      return out.join(" · ");
+    };
     return {
       take,
       why: {
         houseAvg: hAvg != null ? Math.round(hAvg * 10) / 10 : null, houseN: hs.length,
+        // The arithmetic, part by part, so the card can show its working.
+        mean: r1(mean),
+        knnPull: r1(0.5 * (knn - mean)), knnAvg: w > 0 ? r1(top.reduce((a, b) => a + b.s * b.x.r, 0) / w) : null, knnN: top.length,
+        housePull: r1(0.5 * (hm - mean)),
+        genreAvg: gs.length >= 3 ? r1(gs.reduce((s, x) => s + x.r, 0) / gs.length) : null, genreN: gs.length, genre: pre.genre,
         similar: top.filter(({ x }, i) => top.findIndex(o => o.x.p.name.toLowerCase().trim() === x.p.name.toLowerCase().trim()) === i)
-          .slice(0, 4).map(({ x }) => ({ id: x.p.id, house: x.p.house, name: x.p.name, rating: x.r })),
-        flags: pre.flags.map(k => ({ k, label: TASTE_FLAGS.find(f => f.k === k).label, avg: flagStats[k].avg != null ? Math.round(flagStats[k].avg * 10) / 10 : null, n: flagStats[k].n })),
+          .slice(0, 4).map(({ x }) => ({ id: x.p.id, house: x.p.house, name: x.p.name, rating: x.r, reasons: reasonsFor(x) })),
+        flags: pre.flags.map(k => { const f = TASTE_FLAGS.find(f => f.k === k); return { k, label: f.label, w: f.w, avg: flagStats[k].avg != null ? Math.round(flagStats[k].avg * 10) / 10 : null, n: flagStats[k].n }; }),
         violetLeaf: violetLeafOnly(pre.text),
       },
       genre: pre.genre,
