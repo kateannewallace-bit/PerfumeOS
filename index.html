@@ -8826,7 +8826,9 @@ function characterWords(ch, n = 2) {
 
 const SUGARY = ["maltol", "cotton candy", "candy floss", "caramel", "praline", "marshmallow", "toffee", "butterscotch", "meringue", "sugar", "sugared", "candy", "dulce de leche", "cupcake", "cake", "cookie", "biscuit", "nougat", "syrup", "brown sugar", "honey", "chocolate", "cocoa"];
 const TASTE_FLAGS = [
-  { k: "sweet", label: "Sweet gourmand", w: -0.35,
+  // -1.0, was -0.35: "I hate it" (Katie, 2026-12-08). Her 34 sweet-flagged ratings
+  // (incl. diary) average 6.1 against 7.6 overall, but were predicted ~6.8; -1.0 lands on 6.1.
+  { k: "sweet", label: "Sweet gourmand", w: -1.0,
     test: (p, t, g) => g === "Sweet Gourmand" || SUGARY.filter(w => pfHas(t.replace(/candied violets?/g, ""), w)).length >= 3 },
   { k: "lact", label: "Milky / lactonic", w: -0.5,
     test: (p, t) => ["milk", "milky", "lactonic", "lactone", "lactones", "condensed milk", "butter", "buttery"].some(w => pfHas(t, w)) },
@@ -9005,7 +9007,11 @@ function buildTakeModel(list) {
     const hs = (byHouse.get((p.house || "").toLowerCase()) || []).map(i => rated[i]).filter(x => x.key !== key);
     const hAvg = hs.length ? hs.reduce((s, x) => s + x.r, 0) / hs.length : null;
     const hm = (hs.reduce((s, x) => s + x.r, 0) + 3 * mean) / (hs.length + 3);
-    let take = mean + 0.3 * (knn - mean) + 0.75 * (hm - mean);
+    // House and note-neighbours weigh the same (was 0.3 notes / 0.75 house, which let
+    // the house run the show). Backtested 2026-12-08 on her 599 ratings (file + app edits
+    // + diary): 0.5/0.5 is within noise of 0.3/0.75 (MAE 1.03 both), and pushing the house
+    // much lower made predictions worse — the house does carry real signal.
+    let take = mean + 0.5 * (knn - mean) + 0.5 * (hm - mean);
     for (const f of TASTE_FLAGS) if (pre.flags.includes(f.k)) take += f.w;
     take = Math.round(Math.max(0, Math.min(10, take)) * 10) / 10;
     return {
