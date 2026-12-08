@@ -1783,7 +1783,7 @@ select:focus, input:focus, textarea:focus, button:focus-visible {
 }
 .frag-chip button{border:none;background:transparent;color:inherit;cursor:pointer;font-size:13px;line-height:1;padding:0;font-family:inherit;}
 .frag-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));border-top:1px solid var(--frag-line);border-left:1px solid var(--frag-line);}
-.frag-card{height:210px;cursor:pointer;perspective:1000px;overflow:hidden;}
+.frag-card{height:300px;cursor:pointer;perspective:1000px;overflow:hidden;}
 .frag-card-inner{position:relative;width:100%;height:100%;transition:transform .45s cubic-bezier(.4,.1,.2,1);transform-style:preserve-3d;}
 .frag-card.flipped .frag-card-inner{transform:rotateY(180deg);}
 @media (prefers-reduced-motion:reduce){.frag-card-inner{transition:none;}}
@@ -1794,6 +1794,12 @@ select:focus, input:focus, textarea:focus, button:focus-visible {
 }
 .frag-card-front{background:var(--frag-bg);justify-content:space-between;}
 .frag-card-back{background:#f0efec;color:var(--frag-ink);transform:rotateY(180deg);gap:7px;}
+/* Bottle photo on the card front, Stele-style. Every card gets the same box and
+   contain-fit, and multiply melts white packshot backgrounds into the white card,
+   so bottles from different shops sit the same way. The slight brightening turns
+   near-white studio backdrops (Diptyque's own shots are 248 grey) pure white. */
+.frag-card-img{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:10px 0 8px;}
+.frag-card-img img{max-width:100%;max-height:100%;object-fit:contain;mix-blend-mode:multiply;filter:brightness(1.03);}
 .frag-card-house{font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--frag-dim);}
 .frag-card-name{
   font-family:"Playfair Display",Georgia,serif;font-style:italic;font-weight:700;font-size:19px;line-height:1.22;
@@ -2763,6 +2769,7 @@ function normalizePerfume(p) {
     mood: p.m || "Classic", myNotes: p.mn || "",
     // Claude's researched take from /add-perfume: { d: date, t: text } (field ctk).
     claudeTake: p.ctk || null,
+    image: p.img || null,
     // Gender: explicit field from data (p.g) → name inference → null (unknown)
     gender: p.g || inferGenderFromName(p.n || "") || null,
     oud: p.oud || null,
@@ -8312,6 +8319,7 @@ function FragranceView({ perfumes, onSelect }) {
               <div className="frag-card-inner">
                 <div className="frag-card-face frag-card-front">
                   <span className="frag-card-house">{p.house}</span>
+                  {p.image && <div className="frag-card-img"><img src={p.image} alt="" loading="lazy" onError={e => { e.currentTarget.parentNode.style.display = "none"; }} /></div>}
                   <div>
                     <div className="frag-card-name">{p.name}</div>
                     <div className="frag-card-family">{familyLine}</div>
