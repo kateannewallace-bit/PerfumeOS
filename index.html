@@ -1784,6 +1784,9 @@ select:focus, input:focus, textarea:focus, button:focus-visible {
 .frag-chip button{border:none;background:transparent;color:inherit;cursor:pointer;font-size:13px;line-height:1;padding:0;font-family:inherit;}
 .frag-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));border-top:1px solid var(--frag-line);border-left:1px solid var(--frag-line);}
 .frag-card{height:300px;cursor:pointer;perspective:1000px;overflow:hidden;}
+/* iOS Safari runs out of memory with ~1,400 3D flip cards: skip rendering cards that are off screen. */
+.frag-card{content-visibility:auto;contain-intrinsic-size:auto 300px;}
+@media (hover:none){.frag-card-img img{mix-blend-mode:normal;filter:none;}}
 .frag-card-inner{position:relative;width:100%;height:100%;transition:transform .45s cubic-bezier(.4,.1,.2,1);transform-style:preserve-3d;}
 .frag-card.flipped .frag-card-inner{transform:rotateY(180deg);}
 @media (prefers-reduced-motion:reduce){.frag-card-inner{transition:none;}}
