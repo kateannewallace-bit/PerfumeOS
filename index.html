@@ -8302,7 +8302,17 @@ function FragranceView({ perfumes, onSelect }) {
     return next;
   });
 
-  const shown = filtered;
+  // Render the grid in pages as you scroll: ~1,400 cards at once crash iOS Safari.
+  const [limit, setLimit] = useState(48);
+  useEffect(() => { setLimit(48); }, [filtered]);
+  const moreRef = useRef(null);
+  useEffect(() => {
+    const el = moreRef.current; if (!el) return;
+    const io = new IntersectionObserver(es => { if (es[0].isIntersecting) setLimit(l => l + 48); }, { rootMargin: "1500px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [limit, filtered]);
+  const shown = filtered.slice(0, limit);
 
   return <div className="frag">
     <div className="frag-topbar">
@@ -8358,7 +8368,7 @@ function FragranceView({ perfumes, onSelect }) {
               <div className="frag-card-inner">
                 <div className="frag-card-face frag-card-front">
                   <span className="frag-card-house">{p.house}</span>
-                  {p.image && <div className="frag-card-img"><img src={p.image} alt="" loading="lazy" onLoad={fillCardWithPhotoColor} onError={e => { e.currentTarget.parentNode.style.display = "none"; }} /></div>}
+                  {p.image && <div className="frag-card-img"><img src={p.image.replace(/^img\//, "img/t/")} alt="" loading="lazy" decoding="async" onLoad={fillCardWithPhotoColor} onError={e => { const i = e.currentTarget; if (i.src.includes("/img/t/")) i.src = p.image; else i.parentNode.style.display = "none"; }} /></div>}
                   <div>
                     <div className="frag-card-name">{p.name}</div>
                     <div className="frag-card-family">{familyLine}</div>
@@ -8377,6 +8387,7 @@ function FragranceView({ perfumes, onSelect }) {
             </div>;
           })}
         </div>}
+    {limit < filtered.length && <div ref={moreRef} style={{ height: 1 }} />}
 
     {modalOpen && draftPicks && <div className="frag-overlay" onClick={e => { if(e.target === e.currentTarget) closeModal(); }}>
       <div className="frag-modal">
