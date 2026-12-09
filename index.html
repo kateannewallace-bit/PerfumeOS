@@ -8258,7 +8258,7 @@ function FragranceView({ perfumes, onSelect }) {
     return next;
   });
 
-  const shown = filtered.slice(0, 240);
+  const shown = filtered;
 
   return <div className="frag">
     <div className="frag-topbar">
@@ -8271,7 +8271,7 @@ function FragranceView({ perfumes, onSelect }) {
         <input className="frag-search" placeholder="Search" autoComplete="off"
           value={search} onChange={e => setSearch(e.target.value)} />
         <span className="frag-result-count">
-          {filtered.length > 240 ? `${filtered.length.toLocaleString()} (240 shown)` : filtered.length.toLocaleString()}
+          {filtered.length.toLocaleString()}
         </span>
       </div>
       <div className="frag-facet-rail">
