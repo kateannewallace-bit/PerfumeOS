@@ -4474,12 +4474,15 @@ function fillCardWithPhotoColor(e) {
   try {
     const c = document.createElement("canvas"); c.width = 40; c.height = 40;
     const g = c.getContext("2d"); g.drawImage(img, 0, 0, 40, 40);
+    // Sample only the four corners, and treat the photo as a white packshot if
+    // any corner is white: a wide bottle or a scarf can reach the side edges.
     let r = 0, gr = 0, b = 0, n = 0;
-    for (const [x, y] of [[2,2],[37,2],[2,37],[37,37],[2,20],[37,20]]) {
-      const d = g.getImageData(x, y, 1, 1).data; r += d[0]; gr += d[1]; b += d[2]; n++;
+    for (const [x, y] of [[2,2],[37,2],[2,37],[37,37]]) {
+      const d = g.getImageData(x, y, 1, 1).data;
+      if (d[0] > 235 && d[1] > 235 && d[2] > 235) return;
+      r += d[0]; gr += d[1]; b += d[2]; n++;
     }
     r /= n; gr /= n; b /= n;
-    if (r > 235 && gr > 235 && b > 235) return;
     const card = img.closest(".frag-card-front"); if (!card) return;
     card.style.background = `rgb(${r|0},${gr|0},${b|0})`;
     card.classList.add("tinted");
