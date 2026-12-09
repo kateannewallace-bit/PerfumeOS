@@ -1,6 +1,6 @@
 ---
 name: add-perfume
-description: Add new perfumes (or fix existing ones) in the PerfumeOS collection — research notes on Fragrantica/Parfumo, edit perfume-data.js safely, set genre and let chart category work automatically, give Katie a taste-prediction "take" grounded in her rating history, verify live, then commit. Use whenever Katie asks to add a perfume, add multiple perfumes, correct an existing perfume's data, or says something like "add these, grab the note pyramids, and give me your take."
+description: Add new perfumes (or fix existing ones) in the PerfumeOS collection — research notes on Fragrantica/Parfumo, edit perfume-data.js safely, set genre and let chart category work automatically, write a taste-prediction "take" onto the card, find a clean white-background bottle photo for Katie to approve, verify live, then commit. Use whenever Katie asks to add a perfume, add multiple perfumes, correct an existing perfume's data, or says something like "add these, grab the note pyramids, and give me your take."
 ---
 
 # Add a perfume to PerfumeOS
@@ -44,13 +44,13 @@ Confirm the *exact* product name and year against what you're about to write
 down. If the name Katie gives you is ambiguous, search for it as written
 before assuming which variant she means.
 
-## Step 1.5 — Give Katie a "take" (when asked, or by default)
+## Step 1.5 — Write Katie's "take" onto the card (every new perfume)
 
-When Katie asks to add perfumes she'll often phrase it as "add these, grab
-the note pyramids, and give me your take" — that's a standing request for a
-taste prediction, not just a data entry. Default to giving one even if she
-doesn't say the word "take," since it's cheap once you've already pulled the
-note pyramid.
+**Every new perfume gets a take saved on its card** (`ctk`), whether or not
+she asks (Katie, 2026-12-08: "When a new perfume is added, write the
+expected take to the perfume card"). She'll often phrase a request as "add
+these, grab the note pyramids, and give me your take" — but the take is
+part of every add, not an extra. Also give it in chat.
 
 **Ground it in her actual rating history, not vibes.** She has 1000+ items
 in `perfume-data.js` with real signal: `r` (rating), `pr` (preference —
@@ -90,6 +90,48 @@ Process:
    commits); those stay in chat. Write it into `perfume-data.js` with the
    json-module edit in Step 2, like any other field. If you redo a take for
    an existing perfume, replace its `ctk` with the new one and today's date.
+   A new record without `ctk` is an incomplete add.
+
+## Step 1.7 — Find a clean bottle photo, and get Katie's OK on it
+
+Every new perfume gets a bottle photo (`img`), shown on the Fragrance tab's
+flip cards. Katie wants them minimalist and uniform.
+
+**What passes:** a high-res, face-on product shot of the bottle alone on a
+plain white background. No styling (no props, coloured backdrops, models,
+flowers, swatches), no box, no gift set, no multiple bottles, no
+watermark/text overlay. It must be the bottle version she owns or will get
+(new labels and redesigns matter — check the year). Match the look of that
+house's other photos already in `img/`.
+
+**Where to look, in order:**
+1. The manufacturer's own site (product page image, at its largest size;
+   Shopify stores take `?width=1500`).
+2. Fragrantica: `fimgs.net/mdimg/perfume/o.<ID>.jpg` is the full-size
+   original; `perfume-thumbs/375x500.<ID>.2x.jpg` is often the clean white
+   uniform shot.
+3. Harrods (`hrd-live.cdn.scayle.cloud`, clean white 3:4) for designer and
+   niche — and for Les Exclusifs de Chanel, whose own photos show a box.
+4. Bing Images in the built-in browser
+   (`/images/search?q=…&qft=+filterui:imagesize-large`) to find candidates fast.
+
+One request at a time with a short pause between them — Harrods blocked
+her whole connection on 2026-12-08 after rapid requests. Don't burn many
+rounds searching; if nothing clean turns up after a few tries, ask Katie
+for a link.
+
+**Save it in the repo**, not as a hotlink: download into a scratch
+directory, check it (`file`/`sips -g pixelWidth -g pixelHeight`), crop/pad
+to 3:4 with the bottle filling the frame like its neighbours, and save a
+750x1000 JPEG as `img/<house-slug>-<name-slug>.jpg` (lowercase, hyphens —
+match existing filenames in `img/`). Set `"img": "img/<file>.jpg"` on the
+record.
+
+**Run it by Katie before committing:** send her the saved image with
+`SendUserFile` (several at once for a batch), with the source in one line
+each, and ask if it passes muster. Commit only the photos she OKs; for any
+she rejects, find another or ask her for a link. Text, notes and the take
+can be committed without waiting if she prefers — ask.
 
 ## Step 2 — Never hand-edit the file with sed/regex
 
@@ -165,6 +207,8 @@ collection uses lowercase `"les indemodables"` and `"Frederic Malle"` not
 | `g` | gender | `"feminine"` / `"masculine"` / `"unisex"` per Fragrantica |
 | `userAdded` | — | always `true` |
 | `pf` | perfumer | set when a specific individual perfumer can be confirmed (manufacturer site, press, Parfumo/Fragrantica) — omit if genuinely undisclosed, and never credit a lab/manufacturer name (Firmenich, Givaudan, IFF, etc.) as the perfumer |
+| `ctk` | Claude's take | always set on a new add — `{"d": "YYYY-MM-DD", "t": "..."}` per Step 1.5 |
+| `img` | bottle photo | always set on a new add — `"img/<slug>.jpg"`, a Katie-approved 750x1000 white-background shot per Step 1.7 |
 | `dateAdded` | date this record was added to PerfumeOS | today's date as `"YYYY-MM-DD"` (e.g. Python `datetime.date.today().isoformat()`) — this is when it was added to the collection, not when Katie acquired/started wearing it. Only set on genuinely new records; never touch it on a correction to an existing one |
 
 **Mood formula** (replicates `index.html`'s `scoreNewPerfume`, so hand-added
@@ -251,9 +295,13 @@ Before committing, in the browser:
   `dateAdded` means Step 3's stamp was skipped.
 - `index.html`: `read_console_messages(onlyErrors:true)` comes back clean;
   spot-check `dominantCategory()` output per Step 4.
-- `git status` / `git diff --stat`: only `perfume-data.js` (always) and
-  `kate.html` (only if a `RECATEGORIZE` entry was added/edited) should be
-  touched. Never touch `index.html`'s `CATEGORY_MAP`/`dominantCategory` or
+- `index.html` Fragrance tab: each new card shows its photo and
+  "Claude's take".
+- `git status` / `git diff --stat`: only `perfume-data.js` (always), the new
+  `img/` files Katie approved, and `kate.html` (only if a `RECATEGORIZE`
+  entry was added/edited) should be touched. Other sessions may have
+  uncommitted `img/` changes of their own — `git add` only your files by
+  name, never `git add img/` or `-A`. Never touch `index.html`'s `CATEGORY_MAP`/`dominantCategory` or
   `kate.html`'s `CATEGORIES` array for a routine add — that's structural and
   should be a separate, explicit conversation with Katie if a genuinely new
   category is warranted. If one is added, it also needs a `wheel:` subfamily
