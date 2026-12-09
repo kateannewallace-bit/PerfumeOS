@@ -1800,6 +1800,14 @@ select:focus, input:focus, textarea:focus, button:focus-visible {
    near-white studio backdrops (Diptyque's own shots are 248 grey) pure white. */
 .frag-card-img{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:10px 0 8px;}
 .frag-card-img img{max-width:100%;max-height:100%;object-fit:contain;mix-blend-mode:multiply;filter:brightness(1.03);}
+/* Photos on a colored backdrop (Imaginary Authors): the card takes that color
+   and the photo grows to fill it, set by fillCardWithPhotoColor. */
+.frag-card-front.tinted .frag-card-img{padding:4px 0 8px;}
+.frag-card-front.tinted .frag-card-img img{transform:scale(1.08);}
+.frag-card-front.tinted .frag-card-house{position:relative;z-index:1;}
+.frag-card-front.tinted .frag-card-img img{mix-blend-mode:normal;filter:none;}
+.frag-card-front.tinted.dark{color:#fff;}
+.frag-card-front.tinted.dark .frag-card-house,.frag-card-front.tinted.dark .frag-card-family{color:rgba(255,255,255,.75);}
 .frag-card-house{font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--frag-dim);}
 .frag-card-name{
   font-family:"Playfair Display",Georgia,serif;font-style:italic;font-weight:700;font-size:19px;line-height:1.22;
@@ -2741,9 +2749,12 @@ function normalizePerfume(p) {
   const famIsMoskPrimary = famTokens.some(w => NON_MUSK_FAM_WORDS.has(w)) && nonMuskTokens.length <= 1;
   if ((nameHasMusk || famIsMoskPrimary) && !primary.includes('musk')) primary.push('musk');
 
+  // Same house under two names (Goutal rebranded from Annick Goutal)
+  const HOUSE_ALIAS = { "Goutal": "Annick Goutal", "Goutal Paris": "Annick Goutal" };
+  const h = HOUSE_ALIAS[p.h] || p.h;
   return {
-    id: p.i, house: p.h, name: p.n, concentration: p.c || "",
-    fullName: p.h + " — " + p.n + (p.c ? " " + p.c : ""),
+    id: p.i, house: h, name: p.n, concentration: p.c || "",
+    fullName: h + " — " + p.n + (p.c ? " " + p.c : ""),
     family: p.f || "",
     rawNotes: p.no || "",
     notesList: processNotes(p.no || ""),
@@ -4456,8 +4467,32 @@ function _norm(s) {
     .toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
 }
 // Strip trailing "/10" from ratings stored as strings (e.g. "8/10" → 8)
+// Card photo on a colored backdrop: paint the card that color so the photo
+// fills it (white and near-white packshots are left alone).
+function fillCardWithPhotoColor(e) {
+  const img = e.currentTarget;
+  try {
+    const c = document.createElement("canvas"); c.width = 40; c.height = 40;
+    const g = c.getContext("2d"); g.drawImage(img, 0, 0, 40, 40);
+    let r = 0, gr = 0, b = 0, n = 0;
+    for (const [x, y] of [[2,2],[37,2],[2,37],[37,37],[2,20],[37,20]]) {
+      const d = g.getImageData(x, y, 1, 1).data; r += d[0]; gr += d[1]; b += d[2]; n++;
+    }
+    r /= n; gr /= n; b /= n;
+    if (r > 235 && gr > 235 && b > 235) return;
+    const card = img.closest(".frag-card-front"); if (!card) return;
+    card.style.background = `rgb(${r|0},${gr|0},${b|0})`;
+    card.classList.add("tinted");
+    if (0.299*r + 0.587*gr + 0.114*b < 140) card.classList.add("dark");
+  } catch (_) {}
+}
+const WEAR_HOUSE_ALIAS = { "Goutal": "Annick Goutal", "Goutal Paris": "Annick Goutal" };
 function normalizeWearEntry(entry) {
   if (!entry) return entry;
+  if (typeof entry.house === "string") {
+    const h = entry.house.trim();
+    entry = { ...entry, house: WEAR_HOUSE_ALIAS[h] || h };
+  }
   const r = entry.rating;
   if (r == null || r === "") return entry;
   const cleaned = String(r).replace(/\/10$/i, "").trim();
@@ -8204,7 +8239,10 @@ function FragranceView({ perfumes, onSelect }) {
     return it.p.name.toLowerCase().includes(q) || it.p.house.toLowerCase().includes(q);
   };
 
-  const filtered = useMemo(() => items.filter(it => matchesSearch(it) && matchesAll(it, picks)),
+  // Grouped by house (then name), so a house's bottles sit together.
+  const filtered = useMemo(() => items.filter(it => matchesSearch(it) && matchesAll(it, picks))
+    .sort((a, b) => a.p.house.localeCompare(b.p.house, undefined, { sensitivity: "base" })
+      || a.p.name.localeCompare(b.p.name, undefined, { sensitivity: "base" })),
     [items, search, picks]);
 
   const openModal = (startTab) => {
@@ -8314,7 +8352,7 @@ function FragranceView({ perfumes, onSelect }) {
               <div className="frag-card-inner">
                 <div className="frag-card-face frag-card-front">
                   <span className="frag-card-house">{p.house}</span>
-                  {p.image && <div className="frag-card-img"><img src={p.image} alt="" loading="lazy" onError={e => { e.currentTarget.parentNode.style.display = "none"; }} /></div>}
+                  {p.image && <div className="frag-card-img"><img src={p.image} alt="" loading="lazy" onLoad={fillCardWithPhotoColor} onError={e => { e.currentTarget.parentNode.style.display = "none"; }} /></div>}
                   <div>
                     <div className="frag-card-name">{p.name}</div>
                     <div className="frag-card-family">{familyLine}</div>
