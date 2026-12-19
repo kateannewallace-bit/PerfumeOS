@@ -10,15 +10,17 @@ app), `kate.html` ("By Genre" page), `trevor.html` (masculine-filtered view),
 all reading from `perfume-data.js`. No build step. Git repo pushing to
 `origin/main` on GitHub, deployed via GitHub Pages.
 
-## The one hard rule: never touch Supabase, only the local file
+## The one hard rule: never write to Supabase, only the local file
 
 Supabase holds **live, synced user state** — ratings, `wearLog`, `wishlist`,
 `perfumeEdits`, and perfumes added by Katie directly through the app's own
 "add perfume" UI (those land in a separate `userPerfumes` array that lives
 *only* in Supabase/localStorage, not in `perfume-data.js`, until someone
 manually consolidates them in). This skill never has, and never should have,
-any direct access to that live data — everything here is a static edit to
-`perfume-data.js` in the repo.
+any write access to that live data — everything here is a static edit to
+`perfume-data.js` in the repo. The one exception is reading: before writing
+any take, read her current ratings from Supabase, read-only, as Step 1.5
+says (Katie, 2026-12-19: the diary wins over `perfume-data.js`).
 
 Practical consequence: **`perfume-data.js`'s own max `i` is not guaranteed to
 be the true max ID in the whole system.** If Katie has added anything through
@@ -52,8 +54,11 @@ expected take to the perfume card"). She'll often phrase a request as "add
 these, grab the note pyramids, and give me your take" — but the take is
 part of every add, not an extra. Also give it in chat.
 
-**Ground it in her actual rating history, not vibes.** She has 1000+ items
-in `perfume-data.js` with real signal: `r` (rating), `pr` (preference —
+**Ground it in her actual rating history, not vibes.** Her current ratings
+live in Supabase, not in `perfume-data.js`: the file's `r` and `mn` are
+seed values that her diary often overrides (Iris 39 is a 2 in the file and
+an 8.5 in her diary). She has 1000+ items in `perfume-data.js` with real
+signal: `r` (rating), `pr` (preference —
 Love/Like/Neutral/Dislike/Avoid), `t` (tried), and — most valuable — `mn`
 (her own written reactions, e.g. *"Hate this, might sell it... Trevor made
 me scrub it"* or *"Peachy, fresh, green... not boring, but also not
@@ -61,6 +66,20 @@ tremendously captivating. 6.5/10"*). That's real, specific evidence of what
 she likes and why, and is much stronger than reasoning from note lists alone.
 
 Process:
+0. Read her live ratings first, read-only (GET only; never PATCH, POST or
+   upsert). Use the Supabase URL and anon key in `index.html`'s `CONFIG`
+   and fetch `/rest/v1/perfume_state?id=eq.main&select=l:data->wearLog`
+   (her diary) plus any `perfumeEdits` you need, one per id, as
+   `select=e:data->perfumeEdits->"<id>"` (quote the id: a bare number is
+   read as an array index and returns null). If the shell can't reach
+   Supabase, read the same URLs in the browser. A comparable's current
+   rating is its latest diary rating by date (match entries by
+   `perfumeId`, or by house and name the way `attachPerfumeIdToEntry` in
+   `index.html` does), else its `perfumeEdits` rating, else `r` in the
+   file. The diary always wins over `perfume-data.js`. When her newest
+   diary note tells a different story from `mn`, quote the newer note,
+   and never cite a risk she has since walked back. If Supabase can't be
+   read, say so in chat before giving the take.
 1. For each note in the new perfume's pyramid (especially top/heart notes,
    or whatever the reviews call defining), search `perfume-data.js` for
    existing items sharing that note, filtered to ones with a rating, a
