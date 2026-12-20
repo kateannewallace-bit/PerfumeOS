@@ -4572,6 +4572,21 @@ function _stripTrailingConc(normName) {
   return normName.replace(/\s+(eau de parfum|eau de toilette|eau de cologne|extrait de parfum|edp|edt|edc|extrait|parfum|cologne|elixir|oil)$/, "").trim();
 }
 
+// Diary names that are spelled differently from the card they belong to.
+// Keys and values are normalized ("house|name", concentration stripped). Entries
+// with no house field (old free-text copies) are left alone, like all the others.
+const WEAR_NAME_ALIAS = {
+  "diptyque|l eau des hesperides": "diptyque|l eau hesperides",
+  "diptyque|vetiverio": "diptyque|vetyverio",
+  "gucci|muschio di luce": "gucci|muschio de luce",
+};
+function _wearNameAlias(house, fullName, strippedName) {
+  for (const nm of [strippedName, fullName]) {
+    if (house && WEAR_NAME_ALIAS[house + "|" + nm]) return WEAR_NAME_ALIAS[house + "|" + nm].split("|");
+  }
+  return null;
+}
+
 function attachPerfumeIdToEntry(entry, perfumes) {
   if (!entry) return entry;
   // Trust confidently-matched entries; re-resolve nulls AND old fuzzy matches so the
@@ -4585,6 +4600,15 @@ function attachPerfumeIdToEntry(entry, perfumes) {
   const strippedName = _stripTrailingConc(fullName);
   const hadConcInName = strippedName !== fullName;
   const targetConc = _concKey(entry.concentration) || (hadConcInName ? _concKey(fullName) : "");
+  const aliased = _wearNameAlias(targetHouse, fullName, strippedName);
+  if (aliased) {
+    const cands = perfumes.filter(p => _norm(p.house) === aliased[0] && _norm(p.name) === aliased[1]);
+    if (cands.length) {
+      let m = cands[0];
+      if (cands.length > 1 && targetConc) m = cands.find(p => _concKey(p.c || p.concentration) === targetConc) || cands.find(p => p.tried) || m;
+      return { ...entry, perfumeId: m.id, fuzzy: false, unmatched: false };
+    }
+  }
   // Among several same-name candidates, prefer the one whose concentration
   // matches; otherwise keep the first (previous behaviour).
   const pick = (cands) => {
