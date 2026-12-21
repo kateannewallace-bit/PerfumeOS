@@ -4809,25 +4809,89 @@ async function supabaseLoad() {
   } catch (e) { return null; }
 }
 
-// Cloud sync — Supabase primary, JSONBin used once to migrate existing data over.
-async function cloudSync(action, data) {
-  return supabaseConfigured() ? supabasePush() : jsonbinPush();
+// Saving never uploads this device's whole copy. Each change is recorded as a
+// small pending operation; a save reads the latest cloud copy, applies only those
+// changes to it, and writes the result. A tab that has been open for days can't
+// wipe what another device added. Unsent changes wait in localStorage.
+const PENDING_KEY = "perfume_pending";
+const SYNC_V2_KEY = "perfume_sync_v2";   // set once a device's older unsent entries are merged
+let _memPending = null;                  // fallback if localStorage is full or blocked
+function _readPending() {
+  if (_memPending) return _memPending;
+  try { const v = JSON.parse(localStorage.getItem(PENDING_KEY) || "[]"); return Array.isArray(v) ? v : []; } catch (e) { return []; }
+}
+function _writePending(ops) {
+  try { localStorage.setItem(PENDING_KEY, JSON.stringify(ops)); _memPending = null; } catch (e) { _memPending = ops; }
+}
+function queueOp(op) {
+  if (!supabaseConfigured()) return;
+  _writePending([..._readPending(), { ...op, uid: Date.now().toString(36) + Math.random().toString(36).slice(2) }]);
+}
+function applyOps(data, ops) {
+  let wear = [...(data.wearLog || [])];
+  let wishlist = [...(data.wishlist || [])];
+  const userPerfumes = [...(data.userPerfumes || [])];
+  const edits = { ...(data.perfumeEdits || {}) };
+  const removed = [...(data.wishlistRemoved || [])];
+  const fp = e => _wearFp(normalizeWearEntry(e));
+  const find = e => { const k = fp(e); return wear.findIndex(x => fp(x) === k); };
+  for (const op of ops) {
+    if (op.t === "wear-add") { if (find(op.entry) < 0) wear.push(op.entry); }
+    else if (op.t === "wear-edit") {
+      const i = find(op.old);
+      if (i >= 0) wear[i] = op.entry; else if (find(op.entry) < 0) wear.push(op.entry);
+    }
+    else if (op.t === "wear-del") { const i = find(op.entry); if (i >= 0) wear.splice(i, 1); }
+    else if (op.t === "cleanup") wear = applyDiaryCleanup(wear);
+    else if (op.t === "edit") edits[op.id] = { ...(edits[op.id] || {}), ...op.updates };
+    else if (op.t === "reset") delete edits[op.id];
+    else if (op.t === "wish-add") { if (!wishlist.some(w => _wlKey(w) === _wlKey(op.item))) wishlist.push(op.item); }
+    else if (op.t === "wish-remove") {
+      const i = wishlist.findIndex(w => _wlKey(w) === op.key);
+      if (i >= 0) wishlist.splice(i, 1);
+      if (op.seed && !removed.includes(op.key)) removed.push(op.key);
+    }
+    else if (op.t === "perfume-add") {
+      const j = JSON.stringify(op.perfume);
+      if (!userPerfumes.some(p => JSON.stringify(p) === j)) userPerfumes.push(op.perfume);
+    }
+  }
+  return { ...data, wearLog: wear, wishlist, userPerfumes, perfumeEdits: edits, wishlistRemoved: removed };
+}
+
+let _onSynced = null;                    // the app sets this to show the merged copy
+let _syncChain = Promise.resolve();
+async function _flushOnce() {
+  const ops = _readPending();
+  if (!ops.length) return { ok: true };
+  const latest = await supabaseLoad();
+  if (!latest) return { ok: false, reason: "cloud unreachable" };   // never write blind
+  const merged = { ...applyOps(latest, ops), _updatedAt: new Date().toISOString() };
+  const res = await supabasePush(merged);
+  if (res.ok) {
+    const sent = new Set(ops.map(o => o.uid));
+    _writePending(_readPending().filter(o => !sent.has(o.uid)));
+    if (_onSynced) _onSynced(applyOps(merged, _readPending()));
+  }
+  return res;
+}
+// One save at a time, across tabs too where the browser supports it.
+function flushOps() {
+  const run = () => (navigator.locks ? navigator.locks.request("perfume-sync", _flushOnce) : _flushOnce())
+    .catch(e => ({ ok: false, error: String(e) }));
+  _syncChain = _syncChain.then(run, run);
+  return _syncChain;
+}
+
+// Cloud sync — Supabase primary, JSONBin only if Supabase isn't configured.
+async function cloudSync() {
+  return supabaseConfigured() ? flushOps() : jsonbinPush();
 }
 
 async function cloudLoad() {
-  if (supabaseConfigured()) {
-    const d = await supabaseLoad();
-    if (d) return d;
-    // First load after the switch: Supabase row is empty → pull the legacy JSONBin
-    // bin (reads still work under its 100kb cap) and seed Supabase with it.
-    const legacy = await jsonbinLoad();
-    if (legacy) {
-      try { await supabasePush({ ...legacy, _allowShrink: true }); } catch (e) {}
-      return legacy;
-    }
-    return null;
-  }
-  return await jsonbinLoad();
+  // A failed Supabase read returns null (the app shows the local copy). It must not
+  // fall back to the old JSONBin data, which could overwrite the newer diary.
+  return supabaseConfigured() ? await supabaseLoad() : await jsonbinLoad();
 }
 
 function cloudConfigured() {
@@ -6924,7 +6988,7 @@ function DiaryView({ wearLog, onAdd, onEdit, onDelete, syncStatus }) {
 
     {showForm && <DiaryEntryForm
       title="New Entry"
-      initial={{ date: new Date().toISOString().slice(0,10), perfume: "", house: "", concentration: "", rating: "", notes: "", safeReaction: "" }}
+      initial={{ date: new Date().toLocaleDateString("en-CA"), perfume: "", house: "", concentration: "", rating: "", notes: "", safeReaction: "" }}
       onSave={handleAdd}
       onCancel={() => setShowForm(false)}
     />}
@@ -8728,6 +8792,7 @@ function RestoreCloudBackup({ onRestored, binId, apiKey }) {
           if (data.perfumeEdits) localStorage.setItem("perfume_edits", JSON.stringify(data.perfumeEdits));
         } catch(_) {}
         _setDiaryHighWater((data.wearLog || []).length);
+        try { localStorage.removeItem(SYNC_V2_KEY); } catch(_) {}
         setStatus(`✓ Restored ${(data.wearLog||[]).length} wear entries and ${(data.userPerfumes||[]).length} perfumes. Reloading data…`);
         if (onRestored) onRestored();
       } catch(err) {
@@ -8809,7 +8874,7 @@ function SettingsView({ syncStatus, onSyncChange, wearLog = [], onCleanupDiary }
     }
     const res = await cloudSync();
     setBinPushing(false);
-    if (res.ok) setBinResult("✓ Pushed local data to the cloud.");
+    if (res.ok) setBinResult("✓ Sent any unsaved changes to the cloud.");
     else if (res.reason === "shrink-guard") setBinResult(`✗ Blocked by shrink-guard (local diary ${res.outgoing} < cloud ${res.highwater}). Reload to pull the cloud diary first, then Sync now.`);
     else setBinResult(`✗ Push failed — ${res.reason || res.status || res.error || "unknown"}`);
   };
@@ -10069,67 +10134,77 @@ function App() {
     try { history.replaceState(history.state, "", window.location.pathname + (qs ? "?" + qs : "") + window.location.hash); } catch (e) {}
   }, [loaded, perfumes]);
 
+  // Show a cloud copy on screen and mirror it to this device.
+  const applyData = useCallback((data) => {
+    const wear = data.wearLog || [], wish = data.wishlist || [];
+    const mine = data.userPerfumes || [], edits = data.perfumeEdits || {};
+    // Mirror the removed-wishlist list BEFORE building the seed wishlist.
+    try { localStorage.setItem("perfume_wishlist_removed", JSON.stringify(data.wishlistRemoved || [])); } catch(e) {}
+    setWearLog([...WEAR_LOG_SEED, ...wear.map(normalizeWearEntry)]);
+    setWishlist([...activeWishlistSeed(), ...wish]);
+    setUserPerfumes(mine);
+    setPerfumeEdits(edits);
+    try {
+      localStorage.setItem("perfume_diary", JSON.stringify(wear));
+      localStorage.setItem("perfume_wishlist", JSON.stringify(wish));
+      localStorage.setItem("perfume_user_perfumes", JSON.stringify(mine));
+      localStorage.setItem("perfume_edits", JSON.stringify(edits));
+    } catch(e) {}
+  }, []);
+
+  // Auto-push helper: sends this device's pending changes and reflects the
+  // outcome in the sync status, so a manual "Push Now" is never needed.
+  const pushWithStatus = useCallback(async () => {
+    if (!cloudConfigured()) return;
+    setSyncStatus("Saving…");
+    try {
+      const res = await cloudSync();
+      setSyncStatus(res && res.ok ? "✓ Synced" : "⚠ Saved locally · not synced");
+    } catch (e) { setSyncStatus("⚠ Saved locally · not synced"); }
+  }, []);
+
+  useEffect(() => {
+    _onSynced = applyData;
+    // Retry unsent changes when the connection or the tab comes back.
+    const retry = () => { if (!document.hidden && _readPending().length) pushWithStatus(); };
+    window.addEventListener("online", retry);
+    document.addEventListener("visibilitychange", retry);
+    return () => { _onSynced = null; window.removeEventListener("online", retry); document.removeEventListener("visibilitychange", retry); };
+  }, [applyData, pushWithStatus]);
+
   const loadAll = useCallback(async () => {
     if (cloudConfigured()) {
       const data = await cloudLoad();
       if (data) {
-        // For keys missing from cloud, fall back to localStorage rather than defaulting to empty
-        const localEdits = (() => { try { return JSON.parse(localStorage.getItem("perfume_edits") || "{}"); } catch(e) { return {}; } })();
-        const localPerfumes = (() => { try { return JSON.parse(localStorage.getItem("perfume_user_perfumes") || "[]"); } catch(e) { return []; } })();
-        const localWishlist = (() => { try { return JSON.parse(localStorage.getItem("perfume_wishlist") || "[]"); } catch(e) { return []; } })();
-        // Merge: keep any LOCAL diary entries that never reached the cloud (e.g. a wear
-        // logged while the push was failing) so a stale cloud copy can't clobber them.
-        const localDiary = (() => { try { return JSON.parse(localStorage.getItem("perfume_diary") || "[]"); } catch(e) { return []; } })();
-        const cloudWear = data.wearLog || [];
-        const _wkey = e => {
-          const full = _norm(e.perfume);                       // accent-insensitive: Orphéon === Orpheon
-          const base = _stripTrailingConc(full);               // drop a conc typed into the name
-          const conc = _concKey(e.concentration) || _concKey(full); // but keep EDT vs EDP distinct
-          return `${e.date}|${_norm(e.house)}|${base}|${conc}`;
-        };
-        const _cloudKeys = new Set(cloudWear.map(_wkey));
-        const _localOnly = localDiary.filter(e => !_cloudKeys.has(_wkey(e)) && !DIARY_CLEANUP_RETIRED.has(_wearFp(e)));
-        const resolvedWear = [...cloudWear, ..._localOnly];
-        const resolvedWishlist = data.wishlist || localWishlist;
-        const resolvedUserPerfumes = data.userPerfumes && data.userPerfumes.length ? data.userPerfumes : localPerfumes;
-        // Merge cloud + local edits PER-PERFUME (local wins field-by-field) instead of
-        // letting the cloud replace local edits wholesale. Previously any edit made on
-        // this device was silently wiped on the next reload if it hadn't been pushed to
-        // the cloud first (the cloud copy clobbered everything). Now an un-pushed edit
-        // survives, and cross-device edits still come through for perfumes you didn't touch.
-        const _cloudEdits = (data.perfumeEdits && typeof data.perfumeEdits === "object") ? data.perfumeEdits : {};
-        const _localEdits = (localEdits && typeof localEdits === "object") ? localEdits : {};
-        const resolvedEdits = {};
-        for (const _eid of new Set([...Object.keys(_cloudEdits), ...Object.keys(_localEdits)])) {
-          resolvedEdits[_eid] = { ...(_cloudEdits[_eid] || {}), ...(_localEdits[_eid] || {}) };
+        // One time per device: pick up entries saved only here under the old sync.
+        let synced = false;
+        try { synced = !!localStorage.getItem(SYNC_V2_KEY); } catch (e) {}
+        if (!synced) {
+          const readLocal = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || d); } catch (e) { return JSON.parse(d); } };
+          // Merge: keep any LOCAL diary entries that never reached the cloud (e.g. a wear
+          // logged while the push was failing) so a stale cloud copy can't clobber them.
+          const localDiary = readLocal("perfume_diary", "[]");
+          const cloudWear = data.wearLog || [];
+          const _wkey = e => {
+            const full = _norm(e.perfume);                       // accent-insensitive: Orphéon === Orpheon
+            const base = _stripTrailingConc(full);               // drop a conc typed into the name
+            const conc = _concKey(e.concentration) || _concKey(full); // but keep EDT vs EDP distinct
+            return `${e.date}|${_norm(e.house)}|${base}|${conc}`;
+          };
+          const _cloudKeys = new Set(cloudWear.map(_wkey));
+          const _localOnly = localDiary.filter(e => !_cloudKeys.has(_wkey(e)) && !DIARY_CLEANUP_RETIRED.has(_wearFp(e)));
+          _localOnly.forEach(entry => queueOp({ t: "wear-add", entry }));
+          // Ratings/notes: add fields the cloud lacks; where both have one, the cloud wins.
+          const cloudEdits = data.perfumeEdits || {};
+          for (const [id, ed] of Object.entries(readLocal("perfume_edits", "{}"))) {
+            const updates = Object.fromEntries(Object.entries(ed || {}).filter(([k]) => !(k in (cloudEdits[id] || {}))));
+            if (Object.keys(updates).length) queueOp({ t: "edit", id, updates });
+          }
+          try { localStorage.setItem(SYNC_V2_KEY, "1"); } catch (e) {}
         }
-        // Wishlist tombstones from the cloud — mirror locally BEFORE building the
-        // seed so removed built-in items stay removed on this device too.
-        const resolvedWishlistRemoved = Array.isArray(data.wishlistRemoved) ? data.wishlistRemoved : _loadWishlistRemoved();
-        try { localStorage.setItem("perfume_wishlist_removed", JSON.stringify(resolvedWishlistRemoved)); } catch(e) {}
-        setWearLog([...WEAR_LOG_SEED, ...resolvedWear.map(normalizeWearEntry)]);
-        setWishlist([...activeWishlistSeed(), ...resolvedWishlist]);
-        setUserPerfumes(resolvedUserPerfumes);
-        setPerfumeEdits(resolvedEdits);
-        // Mirror cloud data back into localStorage so "Push Now" never overwrites
-        // the cloud with a stale local snapshot.
-        try {
-          localStorage.setItem("perfume_diary", JSON.stringify(resolvedWear));
-          localStorage.setItem("perfume_wishlist", JSON.stringify(resolvedWishlist));
-          localStorage.setItem("perfume_user_perfumes", JSON.stringify(resolvedUserPerfumes));
-          localStorage.setItem("perfume_edits", JSON.stringify(resolvedEdits));
-        } catch(e) {}
-        // Self-heal: if we recovered local-only entries the cloud didn't have, push them
-        // up now so the diary reconciles itself once you're on a network that allows the
-        // keyed request — no manual push needed.
-        if (_localOnly.length > 0) {
-          setSyncStatus("Syncing recovered entries…");
-          cloudSync()
-            .then(r => setSyncStatus(r && r.ok ? "✓ Synced" : "⚠ Saved locally · not synced"))
-            .catch(() => setSyncStatus("⚠ Saved locally · not synced"));
-        } else {
-          setSyncStatus("✓ Synced");
-        }
+        applyData(applyOps(data, _readPending()));
+        if (_readPending().length > 0) pushWithStatus();
+        else setSyncStatus("✓ Synced");
         setLoaded(true); return;
       }
       setSyncStatus("⚠ Cloud unreachable · loading local backup");
@@ -10151,19 +10226,9 @@ function App() {
 
   useEffect(() => { loadAll(); }, [loadAll]);
 
-  // Auto-push helper: pushes the full local state to the cloud and reflects the
-  // outcome in the sync status, so a manual "Push Now" is never needed.
-  const pushWithStatus = useCallback(async () => {
-    if (!cloudConfigured()) return;
-    setSyncStatus("Saving…");
-    try {
-      const res = await cloudSync();
-      setSyncStatus(res && res.ok ? "✓ Synced" : "⚠ Saved locally · not synced");
-    } catch (e) { setSyncStatus("⚠ Saved locally · not synced"); }
-  }, []);
-
   const addWearEntry = useCallback((entry) => {
     const matched = attachPerfumeIdToEntry(entry, perfumes);
+    queueOp({ t: "wear-add", entry: matched });
     setWearLog(prev => {
       const next = [...prev, matched];
       const user = next.filter(e => !WEAR_LOG_SEED.includes(e));
@@ -10178,8 +10243,11 @@ function App() {
     // (e.g. an EDT that was logged onto the EDP) actually re-points the entry.
     const { perfumeId, fuzzy, unmatched, ...rest } = newEntry;
     const rematched = attachPerfumeIdToEntry(rest, perfumes);
+    queueOp({ t: "wear-edit", old: oldEntry, entry: rematched });
     setWearLog(prev => {
-      const idx = prev.indexOf(oldEntry);
+      let idx = prev.indexOf(oldEntry);
+      // A sync may have refreshed the list while the form was open.
+      if (idx === -1) idx = prev.findIndex(e => _wearFp(e) === _wearFp(oldEntry));
       if (idx === -1) return prev;
       const next = [...prev];
       next[idx] = rematched;
@@ -10191,6 +10259,7 @@ function App() {
   }, [perfumes]);
 
   const cleanupDiary = useCallback(() => {
+    queueOp({ t: "cleanup" });
     setWearLog(prev => {
       const next = applyDiaryCleanup(prev);
       const user = next.filter(e => !WEAR_LOG_SEED.includes(e));
@@ -10201,8 +10270,11 @@ function App() {
   }, []);
 
   const deleteWearEntry = useCallback((entry) => {
+    queueOp({ t: "wear-del", entry });
     setWearLog(prev => {
-      const next = prev.filter(e => e !== entry);
+      let idx = prev.indexOf(entry);
+      if (idx === -1) idx = prev.findIndex(e => _wearFp(e) === _wearFp(entry));
+      const next = prev.filter((_, i) => i !== idx);
       const user = next.filter(e => !WEAR_LOG_SEED.includes(e));
       try { localStorage.setItem("perfume_diary", JSON.stringify(user)); } catch (e) {}
       pushWithStatus();
@@ -10211,6 +10283,7 @@ function App() {
   }, []);
 
   const editPerfume = useCallback((id, updates) => {
+    queueOp({ t: "edit", id, updates });
     setPerfumeEdits(prev => {
       const next = { ...prev, [id]: { ...(prev[id] || {}), ...updates } };
       try { localStorage.setItem("perfume_edits", JSON.stringify(next)); } catch (e) {}
@@ -10223,6 +10296,7 @@ function App() {
   // again. Edits are merged as { ...seed, ...edit }, so a stale override silently
   // masks corrected note data forever until it's cleared.
   const resetPerfumeToSeed = useCallback((id) => {
+    queueOp({ t: "reset", id });
     setPerfumeEdits(prev => {
       if (!prev[id]) return prev;
       const next = { ...prev };
@@ -10234,6 +10308,7 @@ function App() {
   }, []);
 
   const addWishlistItem = useCallback((item) => {
+    queueOp({ t: "wish-add", item });
     setWishlist(prev => {
       const next = [...prev, item];
       const user = next.filter(w => !WISHLIST_SEED.includes(w));
@@ -10249,6 +10324,7 @@ function App() {
       const d = new Date();
       compactPerfume = { ...compactPerfume, dateAdded: `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}` };
     }
+    queueOp({ t: "perfume-add", perfume: compactPerfume });
     setUserPerfumes(prev => {
       const next = [...prev, compactPerfume];
       try { localStorage.setItem("perfume_user_perfumes", JSON.stringify(next)); } catch (e) {}
@@ -10258,6 +10334,8 @@ function App() {
   }, []);
 
   const removeWishlistItem = useCallback((idx) => {
+    const gone = wishlist[idx];
+    if (gone) queueOp({ t: "wish-remove", key: _wlKey(gone), seed: WISHLIST_SEED.includes(gone) });
     setWishlist(prev => {
       const removedItem = prev[idx];
       const next = prev.filter((_, i) => i !== idx);
@@ -10279,7 +10357,7 @@ function App() {
       cloudSync("set_wishlist", user);
       return next;
     });
-  }, []);
+  }, [wishlist]);
 
   const resolvedWearLog = useMemo(
     () => {
