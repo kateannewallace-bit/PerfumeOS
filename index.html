@@ -3068,6 +3068,17 @@ const CATEGORIES = [
         "varnish":7,"patchouli":2,"cashmeran":2,"cashmere wood":2,"woody":1}}
 ];
 const RECATEGORIZE = {
+  "Rare Beauty — Rare Beginnings": "Young Florals",
+  "Pesade — Lay Figure": "Neroli & Orange Blossom",
+  "Pesade — De Nude": "Iris",
+  "Pesade — In Hindsight": "Rose",
+  "OrDio Lab — White Iris": "Iris",
+  "Escentric Molecules — Molecule 05": "Skin Musk & Ambergris",
+  "Escentric Molecules — Escentric 04": "Citrus-Vetiver",
+  "Escentric Molecules — Escentric 05": "Green, Herbal & Fougère",
+  "Escentric Molecules — Escentric 03": "Dry Woods & Vetiver",
+  "Hermès — Terre d'Hermès": "Citrus-Vetiver",
+  "Le Labo — Olibanum 24": "Smoke & Incense",
   "Victoria Beckham — Suite 302": "Leather", // leather and cigarettes; the cherry is only a fading opening
   // Synced from kate.html (By Genre) — keep the two lists the same.
   "Lempicka Paris — Nectar Solaire": "Tea",
@@ -3699,6 +3710,8 @@ const RECATEGORIZE = {
 };
 
 function kateCategorize(p){
+  // Katie's own "By Genre category" pick in the edit form always wins, as on kate.html.
+  if(p.genreOverride) return p.genreOverride;
   const forced = RECATEGORIZE[kateKeyOf(p)];
   if(forced) return forced;
   const all = kateProfileText(p);

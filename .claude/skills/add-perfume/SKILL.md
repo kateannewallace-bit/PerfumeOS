@@ -290,7 +290,8 @@ auto-scoring against `CATEGORIES` keyword weights (falls to the
    ```js
    "House — Exact Name": "Category Name",
    ```
-   placed in `kate.html`'s `RECATEGORIZE` object, with a commit message
+   placed in `kate.html`'s `RECATEGORIZE` object **and** in `index.html`'s
+   copy of it (the stats and Fragrance tabs read that one), with a commit message
    explaining *why* (what the auto-score got wrong, what the reviews
    actually say).
 3. **Always** run the duplicate-key check after any `RECATEGORIZE` edit —
