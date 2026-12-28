@@ -534,7 +534,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .label-head { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; }
 .label-head .result-count { margin-right: auto; }
 .label-head .entry-action-btn, .label-bar .entry-action-btn { color: var(--fg); border-color: #bbb; min-height: 36px; }
-.label-list { padding-bottom: 170px; }
+.label-list { padding-bottom: 260px; }
 .label-row {
   display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 8px 12px; text-align: left;
   background: #fff; border: 1px solid var(--border); border-top-width: 0; font-family: inherit; color: var(--fg); cursor: pointer;
@@ -549,6 +549,8 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .label-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; background: #fff; border-top: 1px solid var(--border); box-shadow: 0 -4px 14px rgba(0,0,0,0.06); padding: 12px 20px calc(12px + var(--safe-bottom)); }
 .label-bar-in { max-width: 900px; margin: 0 auto; }
 .label-bar-msg { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 32px; font-size: 13px; color: var(--fg-mute); margin-bottom: 8px; }
+.label-remove { align-items: center; margin: 10px 0 0; font-size: 13px; color: var(--fg-mute); }
+.label-remove .form-chip { color: #a33; border-color: #d9a0a0; }
 .form-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
 .form-chip {
   background: #fff; border: 1px solid #ddd; border-radius: 999px; padding: 7px 13px; min-height: 36px;
@@ -6278,6 +6280,13 @@ function CollectionView({ onSelect, wearStats, perfumes, onEditPerfumes }) {
   const [picked, setPicked] = useState(() => new Set());
   const [lastLabel, setLastLabel] = useState(null); // { text, undo }
   const pick = useCallback(id => setPicked(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; }), []);
+  const removeLabel = (f) => {
+    const todo = perfumes.filter(p => picked.has(p.id) && (p.forms || []).includes(f.k));
+    onEditPerfumes(todo.map(p => ({ id: p.id, updates: { forms: p.forms.filter(k => k !== f.k) } })));
+    setLastLabel({ text: `${f.l} removed from ${todo.length}`, undo: todo.map(p => ({ id: p.id, updates: { forms: p.forms } })) });
+    setPicked(new Set());
+  };
+  const pickedForms = labeling && picked.size ? FORMS.filter(f => perfumes.some(p => picked.has(p.id) && (p.forms || []).includes(f.k))) : [];
   const stopLabeling = () => { setLabeling(false); setPicked(new Set()); setLastLabel(null); };
   const applyLabel = (f) => {
     const todo = perfumes.filter(p => picked.has(p.id) && !(p.forms || []).includes(f.k));
@@ -6410,6 +6419,7 @@ function CollectionView({ onSelect, wearStats, perfumes, onEditPerfumes }) {
         {!picked.size && lastLabel && lastLabel.undo.length > 0 && <button className="entry-action-btn" onClick={() => { onEditPerfumes(lastLabel.undo); setLastLabel(null); }}>Undo</button>}
       </div>
       {picked.size > 0 && <div className="form-chips" style={{marginBottom: 0}}>{FORMS.map(f => <button key={f.k} type="button" className="form-chip" onClick={() => applyLabel(f)}>{f.l}</button>)}</div>}
+      {pickedForms.length > 0 && <div className="form-chips label-remove"><span>Remove:</span>{pickedForms.map(f => <button key={f.k} type="button" className="form-chip" aria-label={`Remove ${f.l}`} onClick={() => removeLabel(f)}>{f.l} ×</button>)}</div>}
     </div></div>}
   </div>;
 }
