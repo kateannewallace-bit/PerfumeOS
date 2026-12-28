@@ -227,6 +227,7 @@ collection uses lowercase `"les indemodables"` and `"Frederic Malle"` not
 | `userAdded` | — | always `true` |
 | `pf` | perfumer | set when a specific individual perfumer can be confirmed (manufacturer site, press, Parfumo/Fragrantica) — omit if genuinely undisclosed, and never credit a lab/manufacturer name (Firmenich, Givaudan, IFF, etc.) as the perfumer |
 | `ctk` | Claude's take | always set on a new add — `{"d": "YYYY-MM-DD", "t": "..."}` per Step 1.5 |
+| `fm` | what Katie physically has | array of `"full"`, `"travel"`, `"decant"`, `"scentbird"`, `"mini"`, `"sample"` — set only when she says which; otherwise omit (shows as "Not set") |
 | `img` | bottle photo | always set on a new add — `"img/<slug>.jpg"`, a Katie-approved 750x1000 white-background shot per Step 1.7 |
 | `dateAdded` | date this record was added to PerfumeOS | today's date as `"YYYY-MM-DD"` (e.g. Python `datetime.date.today().isoformat()`) — this is when it was added to the collection, not when Katie acquired/started wearing it. Only set on genuinely new records; never touch it on a correction to an existing one |
 

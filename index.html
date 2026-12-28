@@ -529,6 +529,15 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   letter-spacing: 0.04em;
   margin-top: 2px;
 }
+.card-forms { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.card-form { font-size: 10px; padding: 2px 7px; border: 1px solid var(--border); border-radius: 10px; color: var(--fg-mute); }
+.form-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.form-chip {
+  background: #fff; border: 1px solid #ddd; border-radius: 999px; padding: 7px 13px; min-height: 36px;
+  font-family: inherit; font-size: 12.5px; color: var(--fg-mute); cursor: pointer;
+}
+.form-chip.active { background: var(--fg); border-color: var(--fg); color: #fff; }
+.form-chip-n { font-size: 11px; opacity: 0.6; font-variant-numeric: tabular-nums; }
 .card-meta {
   display: flex;
   flex-direction: column;
@@ -2795,6 +2804,7 @@ function normalizePerfume(p) {
     perfumer: p.pf || "",
     userAdded: p.userAdded || false,
     dateAdded: p.dateAdded || "",
+    forms: p.fm || [],
   };
 }
 const PERFUMES_SEED = RAW_DATA.perfumes.map(normalizePerfume);
@@ -3948,6 +3958,17 @@ const NOTE_GROUPS = [
 ];
 
 
+// What Katie physically has of a perfume. Multi-select: a decant and a full bottle can
+// coexist. Stored as `forms` in perfumeEdits (synced), or `fm` in perfume-data.js.
+const FORMS = [
+  { k: "full", l: "Full bottle", s: "Full" },
+  { k: "travel", l: "Travel spray", s: "Travel" },
+  { k: "decant", l: "Decant", s: "Decant" },
+  { k: "scentbird", l: "Scentbird vial", s: "Scentbird" },
+  { k: "mini", l: "Miniature", s: "Mini" },
+  { k: "sample", l: "Sample vial", s: "Sample" },
+];
+const toggleIn = (list, k) => list.includes(k) ? list.filter(x => x !== k) : [...list, k];
 const PREFS = ["All","Love","Like","Neutral","Dislike","Unrated"];
 const STATUS_COLOR = {Love:"#c8a97e",Like:"#9eb8a0",Neutral:"#b0b0b0",Retry:"#a8b8c8",Dislike:"#c8a0a0",Avoid:"#d08080",Unrated:"#d0d0d0"};
 const MOOD_ICON = {Air:"◇",Resin:"◆",Bridge:"◈",Classic:"○"};
@@ -5603,6 +5624,7 @@ function Card({ p, onClick, annotation, simScore, trevorMode, excludeTags }) {
         <div className="card-name">{p.name}</div>
         {p.concentration && <div className="card-conc">{p.concentration}</div>}
         {fmtDateAdded(p.dateAdded) && <div className="card-added">{fmtDateAdded(p.dateAdded)}</div>}
+        {(p.forms || []).length > 0 && <div className="card-forms">{FORMS.filter(f => p.forms.includes(f.k)).map(f => <span key={f.k} className="card-form">{f.s}</span>)}</div>}
       </div>
       <div className="card-meta">
         <span className="dot" style={{ background: STATUS_COLOR[p.status] }} />
@@ -5634,6 +5656,16 @@ function Card({ p, onClick, annotation, simScore, trevorMode, excludeTags }) {
         Worn {p.wearCount}×{p.daysAgo != null && ` · ${p.daysAgo === 0 ? "today" : p.daysAgo === 1 ? "yesterday" : `${p.daysAgo}d ago`}`}
       </div>
     )}
+  </div>;
+}
+
+// "What I have" chips (full bottle, decant, …), used by the pop-up, filters and Add form.
+function FormChips({ selected, onToggle, options = FORMS, counts }) {
+  return <div className="form-chips">
+    {options.map(o => <button key={o.k} type="button" aria-pressed={selected.includes(o.k)}
+      className={`form-chip ${selected.includes(o.k) ? "active" : ""}`} onClick={() => onToggle(o.k)}>
+      {o.l}{counts && <span className="form-chip-n"> {counts[o.k] || 0}</span>}
+    </button>)}
   </div>;
 }
 
@@ -5924,6 +5956,10 @@ function Modal({ p, onClose, onEdit, onResetToSeed, hasEdits, perfumes, onNaviga
         </div>
       </div>
       <QuickLog p={p} onLogWear={onLogWear} />
+      <div style={{marginBottom: 16}}>
+        <div className="sec-lbl" style={{marginBottom: 6}}>What I have</div>
+        <FormChips selected={p.forms || []} onToggle={k => onEdit(p.id, { forms: toggleIn(p.forms || [], k) })} />
+      </div>
       {p.tags.length > 0 && (() => {
         const vis = displayTags(p);
         const prims = (p.primary || []).filter(t => vis.includes(t));
@@ -6089,7 +6125,7 @@ function Modal({ p, onClose, onEdit, onResetToSeed, hasEdits, perfumes, onNaviga
             <button className="btn-ghost" onClick={() => setEditMode(false)}>Cancel</button>
             {hasEdits && onResetToSeed && <button className="btn-ghost" style={{marginLeft:"auto",color:"#a55"}}
               title="Discard all saved overrides for this perfume and show the data from perfume-data.js"
-              onClick={() => { if (window.confirm(`Discard your saved overrides for ${p.name} and restore the notes from the data file?\n\nThis clears edited notes, tags, rating, status and location for this perfume only.`)) { onResetToSeed(p.id); setEditMode(false); onClose(); } }}>
+              onClick={() => { if (window.confirm(`Discard your saved overrides for ${p.name} and restore the notes from the data file?\n\nThis clears edited notes, tags, rating, status and "What I have" for this perfume only.`)) { onResetToSeed(p.id); setEditMode(false); onClose(); } }}>
               Reset to file data
             </button>}
           </div>
@@ -6207,13 +6243,20 @@ function CollectionView({ onSelect, wearStats, perfumes }) {
   const [genders, setGenders] = useState([]); // [] = all; multi-select
   const [excludeNotes, setExcludeNotes] = useState([]);
   const [excludeInput, setExcludeInput] = useState("");
+  const [forms, setForms] = useState([]); // [] = all; multi-select, matches any. "none" = not set yet
 
   const enriched = useMemo(() => enrich(perfumes, wearStats), [wearStats, perfumes]);
+  const formCounts = useMemo(() => {
+    const c = {};
+    perfumes.forEach(p => { const fs = p.forms || []; (fs.length ? fs : ["none"]).forEach(k => { c[k] = (c[k] || 0) + 1; }); });
+    return c;
+  }, [perfumes]);
 
   const res = useMemo(() => {
     return enriched
       .filter(p => matches(p, { family, character, lanes, safeOnly: trevorOnly, wearOnly: trevorWearOnly, excludeAvoid: false, triedOnly, search, pref, primaryOnly, laneMode, gender: genders, excludeNotes }))
       .filter(p => !untriedOnly || !p.tried)
+      .filter(p => !forms.length || ((p.forms || []).length ? p.forms.some(k => forms.includes(k)) : forms.includes("none")))
       .sort((a,b) => {
         const dir = sortDir === "asc" ? -1 : 1;
         if (sort === "house") return a.house.localeCompare(b.house) * dir;
@@ -6235,13 +6278,15 @@ function CollectionView({ onSelect, wearStats, perfumes }) {
         }
         return (b[sort]-a[sort]) * dir;
       });
-  }, [enriched, search, pref, family, character, lanes, triedOnly, untriedOnly, trevorOnly, trevorWearOnly, sort, sortDir, primaryOnly, laneMode, genders, excludeNotes]);
+  }, [enriched, search, pref, family, character, lanes, triedOnly, untriedOnly, trevorOnly, trevorWearOnly, sort, sortDir, primaryOnly, laneMode, genders, excludeNotes, forms]);
 
   return <div>
     <h1 className="page-title">The Collection</h1>
     <p className="page-sub">{perfumes.length} fragrances · {perfumes.filter(p=>p.tried).length} tried · {perfumes.filter(p=>p.preference==="Love").length} loved</p>
 
     <input className="search-input" placeholder="Search name, house, or note…" value={search} onChange={e => setSearch(e.target.value)} />
+
+    <FormChips options={[...FORMS, { k: "none", l: "Not set" }]} counts={formCounts} selected={forms} onToggle={k => setForms(f => toggleIn(f, k))} />
 
     <button className="filter-toggle" onClick={() => setFiltersOpen(f => !f)}>
       {filtersOpen ? "Hide" : "Show"} Filters
@@ -6253,7 +6298,7 @@ function CollectionView({ onSelect, wearStats, perfumes }) {
     <div className={`filter-panel ${filtersOpen ? "open" : ""}`}>
       <label><span className="mini-lbl">Gender</span><div style={{display:"flex",gap:4,width:"100%"}}>{[["feminine","Fem"],["masculine","Masc"],["unisex","Uni"]].map(([g,lbl]) => <button key={g} type="button" className={`toggle ${genders.includes(g) ? "active" : ""}`} style={{flex:1,minWidth:0,padding:"8px 4px",letterSpacing:"0.03em"}} onClick={() => setGenders(gs => gs.includes(g) ? gs.filter(x => x!==g) : [...gs, g])}>{lbl}</button>)}</div></label>
       <label><span className="mini-lbl">Preference</span><select value={pref} onChange={e => setPref(e.target.value)}>{PREFS.map(p => <option key={p}>{p}</option>)}</select></label>
-      <button onClick={() => { setGenders([]); setPref("All"); setFamily("All"); setCharacter("All"); setLanes([]); setExcludeNotes([]); setExcludeInput(""); setPrimaryOnly(false); setTriedOnly(false); }} style={{gridColumn:"1/-1",background:"none",border:"1px solid #ddd",borderRadius:8,padding:"8px",fontSize:12,color:"#999",cursor:"pointer",marginTop:4}}>Clear all filters</button>
+      <button onClick={() => { setGenders([]); setPref("All"); setFamily("All"); setCharacter("All"); setLanes([]); setExcludeNotes([]); setExcludeInput(""); setPrimaryOnly(false); setTriedOnly(false); setForms([]); }} style={{gridColumn:"1/-1",background:"none",border:"1px solid #ddd",borderRadius:8,padding:"8px",fontSize:12,color:"#999",cursor:"pointer",marginTop:4}}>Clear all filters</button>
       <label><span className="mini-lbl">Family</span><select value={family} onChange={e => setFamily(e.target.value)}>{FAMILY_OPTIONS.map(o => <option key={o} value={o}>{o}</option>)}</select></label>
       <label><span className="mini-lbl">Character</span><select value={character} onChange={e => setCharacter(e.target.value)}>{CHARACTER_OPTIONS.map(o => <option key={o} value={o}>{o}</option>)}</select></label>
       <div className="lane-filter-wrap">
@@ -8583,7 +8628,7 @@ function AddPerfumeView({ onAdd, perfumes }) {
   const [form, setForm] = useState({
     house: '', name: '', concentration: '',
     family: '', notes: '', myNotes: '',
-    rating: '', tried: false,
+    rating: '', tried: false, forms: [],
     dateAdded: (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; })(),
     tagsMode: 'auto',  // 'auto' or 'manual'
     manualTags: [],
@@ -8650,6 +8695,7 @@ function AddPerfumeView({ onAdd, perfumes }) {
       ts: previewScores.safeScore,
       m: previewScores.mood,
       dateAdded: form.dateAdded || undefined,
+      fm: form.forms.length ? form.forms : undefined,
       userAdded: true,
     };
     onAdd(newPerfume);
@@ -8659,7 +8705,7 @@ function AddPerfumeView({ onAdd, perfumes }) {
     setForm({
       house: '', name: '', concentration: '',
       family: '', notes: '', myNotes: '',
-      rating: '', tried: false,
+      rating: '', tried: false, forms: [],
       dateAdded: (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; })(),
       tagsMode: 'auto', manualTags: [],
     });
@@ -8688,6 +8734,8 @@ function AddPerfumeView({ onAdd, perfumes }) {
           <input type="checkbox" checked={form.tried} onChange={e => setForm(f => ({...f, tried: e.target.checked}))} style={{width: 18, height: 18, minHeight: 'auto'}} />
           <span>I've tried this</span>
         </label>
+        <div className="full-span"><span className="mini-lbl" style={{display: "block", marginBottom: 6}}>What I have</span>
+          <FormChips selected={form.forms} onToggle={k => setForm(f => ({...f, forms: toggleIn(f.forms, k)}))} /></div>
       </div>
     </div>
 
