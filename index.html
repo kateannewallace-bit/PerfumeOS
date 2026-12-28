@@ -531,6 +531,24 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 }
 .card-forms { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .card-form { font-size: 10px; padding: 2px 7px; border: 1px solid var(--border); border-radius: 10px; color: var(--fg-mute); }
+.label-head { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; }
+.label-head .result-count { margin-right: auto; }
+.label-head .entry-action-btn, .label-bar .entry-action-btn { color: var(--fg); border-color: #bbb; min-height: 36px; }
+.label-list { padding-bottom: 170px; }
+.label-row {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 8px 12px; text-align: left;
+  background: #fff; border: 1px solid var(--border); border-top-width: 0; font-family: inherit; color: var(--fg); cursor: pointer;
+}
+.label-row:first-child { border-top-width: 1px; }
+.label-row.picked { background: var(--bg-soft); }
+.label-box { flex: 0 0 22px; height: 22px; line-height: 20px; text-align: center; font-size: 13px; border: 1px solid #bbb; border-radius: 5px; color: #fff; }
+.picked .label-box { background: var(--fg); border-color: var(--fg); }
+.label-main { flex: 1; min-width: 0; }
+.label-main .card-house, .label-name { display: block; margin: 0; }
+.label-name { font-size: 15px; line-height: 1.3; word-break: break-word; }
+.label-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; background: #fff; border-top: 1px solid var(--border); box-shadow: 0 -4px 14px rgba(0,0,0,0.06); padding: 12px 20px calc(12px + var(--safe-bottom)); }
+.label-bar-in { max-width: 900px; margin: 0 auto; }
+.label-bar-msg { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 32px; font-size: 13px; color: var(--fg-mute); margin-bottom: 8px; }
 .form-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
 .form-chip {
   background: #fff; border: 1px solid #ddd; border-radius: 999px; padding: 7px 13px; min-height: 36px;
@@ -4844,9 +4862,9 @@ function _readPending() {
 function _writePending(ops) {
   try { localStorage.setItem(PENDING_KEY, JSON.stringify(ops)); _memPending = null; } catch (e) { _memPending = ops; }
 }
-function queueOp(op) {
+function queueOp(...ops) {
   if (!supabaseConfigured()) return;
-  _writePending([..._readPending(), { ...op, uid: Date.now().toString(36) + Math.random().toString(36).slice(2) }]);
+  _writePending([..._readPending(), ...ops.map(op => ({ ...op, uid: Date.now().toString(36) + Math.random().toString(36).slice(2) }))]);
 }
 function applyOps(data, ops) {
   let wear = [...(data.wearLog || [])];
@@ -6225,7 +6243,16 @@ function HousesView({ onSelect, wearStats, perfumes }) {
   </div>;
 }
 
-function CollectionView({ onSelect, wearStats, perfumes }) {
+// Compact tickable row for bulk labeling. Memoized: a tap redraws one row, not 1,400.
+const LabelRow = React.memo(function LabelRow({ p, picked, onPick }) {
+  return <button type="button" role="checkbox" aria-checked={picked} className={`label-row ${picked ? "picked" : ""}`} onClick={() => onPick(p.id)}>
+    <span className="label-box">{picked ? "✓" : ""}</span>
+    <span className="label-main"><span className="card-house">{p.house}</span><span className="label-name">{p.name}{p.concentration ? " " + p.concentration : ""}</span></span>
+    <span className="card-forms" style={{marginTop: 0}}>{FORMS.filter(f => (p.forms || []).includes(f.k)).map(f => <span key={f.k} className="card-form">{f.s}</span>)}</span>
+  </button>;
+});
+
+function CollectionView({ onSelect, wearStats, perfumes, onEditPerfumes }) {
   const [search, setSearch] = useState("");
   const [pref, setPref] = useState("All");
   const [family, setFamily] = useState("All");
@@ -6244,6 +6271,18 @@ function CollectionView({ onSelect, wearStats, perfumes }) {
   const [excludeNotes, setExcludeNotes] = useState([]);
   const [excludeInput, setExcludeInput] = useState("");
   const [forms, setForms] = useState([]); // [] = all; multi-select, matches any. "none" = not set yet
+  // Bulk labeling: tick rows (ticks survive searching and filtering), then tap a type.
+  const [labeling, setLabeling] = useState(false);
+  const [picked, setPicked] = useState(() => new Set());
+  const [lastLabel, setLastLabel] = useState(null); // { text, undo }
+  const pick = useCallback(id => setPicked(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; }), []);
+  const stopLabeling = () => { setLabeling(false); setPicked(new Set()); setLastLabel(null); };
+  const applyLabel = (f) => {
+    const todo = perfumes.filter(p => picked.has(p.id) && !(p.forms || []).includes(f.k));
+    if (todo.length) onEditPerfumes(todo.map(p => ({ id: p.id, updates: { forms: [...(p.forms || []), f.k] } })));
+    setLastLabel({ text: `${picked.size} marked ${f.l}`, undo: todo.map(p => ({ id: p.id, updates: { forms: p.forms || [] } })) });
+    setPicked(new Set());
+  };
 
   const enriched = useMemo(() => enrich(perfumes, wearStats), [wearStats, perfumes]);
   const formCounts = useMemo(() => {
@@ -6354,8 +6393,22 @@ function CollectionView({ onSelect, wearStats, perfumes }) {
       {CONFIG.partnerName && <button className={`toggle ${trevorWearOnly ? "active" : ""}`} onClick={() => setTrevorWearOnly(t => !t)}>{CONFIG.partnerName} wears ✓</button>}
     </div>
 
-    <div className="result-count">{res.length} fragrance{res.length !== 1 ? "s" : ""}</div>
-    <div className="grid">{res.map(p => <Card key={p.id} p={p} onClick={onSelect} trevorMode={trevorOnly || sort === "safeScore"} />)}</div>
+    <div className="label-head">
+      <div className="result-count" style={{marginBottom: 0}}>{res.length} fragrance{res.length !== 1 ? "s" : ""}</div>
+      {labeling && <button className="entry-action-btn" onClick={() => setPicked(s => new Set([...s, ...res.map(p => p.id)]))}>Tick all {res.length}</button>}
+      <button className="entry-action-btn" onClick={() => labeling ? stopLabeling() : setLabeling(true)}>{labeling ? "Done" : "Label several"}</button>
+    </div>
+    {labeling
+      ? <div className="label-list">{res.map(p => <LabelRow key={p.id} p={p} picked={picked.has(p.id)} onPick={pick} />)}</div>
+      : <div className="grid">{res.map(p => <Card key={p.id} p={p} onClick={onSelect} trevorMode={trevorOnly || sort === "safeScore"} />)}</div>}
+    {labeling && <div className="label-bar"><div className="label-bar-in">
+      <div className="label-bar-msg">
+        <span role="status">{picked.size ? `${picked.size} ticked. Mark as:` : lastLabel ? `✓ ${lastLabel.text}` : "Tick perfumes, then choose what you have."}</span>
+        {picked.size > 0 && <button className="entry-action-btn" onClick={() => setPicked(new Set())}>Clear ticks</button>}
+        {!picked.size && lastLabel && lastLabel.undo.length > 0 && <button className="entry-action-btn" onClick={() => { onEditPerfumes(lastLabel.undo); setLastLabel(null); }}>Undo</button>}
+      </div>
+      {picked.size > 0 && <div className="form-chips" style={{marginBottom: 0}}>{FORMS.map(f => <button key={f.k} type="button" className="form-chip" onClick={() => applyLabel(f)}>{f.l}</button>)}</div>}
+    </div></div>}
   </div>;
 }
 
@@ -10340,6 +10393,18 @@ function App() {
     });
   }, []);
 
+  // Many perfumes at once ([{ id, updates }]): one screen update and one sync.
+  const editPerfumes = useCallback((list) => {
+    queueOp(...list.map(({ id, updates }) => ({ t: "edit", id, updates })));
+    setPerfumeEdits(prev => {
+      const next = { ...prev };
+      list.forEach(({ id, updates }) => { next[id] = { ...(next[id] || {}), ...updates }; });
+      try { localStorage.setItem("perfume_edits", JSON.stringify(next)); } catch (e) {}
+      return next;
+    });
+    pushWithStatus();
+  }, []);
+
   // Drop every saved override for a seed perfume so the file's data shows through
   // again. Edits are merged as { ...seed, ...edit }, so a stale override silently
   // masks corrected note data forever until it's cleared.
@@ -10473,7 +10538,7 @@ function App() {
       {!loaded && <div className="loading">Loading…</div>}
       {loaded && view === "today" && <WearTodayView onSelect={setSelected} wearStats={wearStats} perfumes={perfumes} />}
       {loaded && view === "sample" && <SampleQueueView onSelect={setSelected} perfumes={perfumes} onEditPerfume={editPerfume} />}
-      {loaded && view === "collection" && <CollectionView onSelect={setSelected} wearStats={wearStats} perfumes={perfumes} />}
+      {loaded && view === "collection" && <CollectionView onSelect={setSelected} wearStats={wearStats} perfumes={perfumes} onEditPerfumes={editPerfumes} />}
       {loaded && view === "trevor" && <TrevorView onSelect={setSelected} wearStats={wearStats} perfumes={perfumes} />}
       {loaded && view === "houses" && <HousesView onSelect={setSelected} wearStats={wearStats} perfumes={perfumes} />}
       {loaded && view === "compare" && <CompareView perfumes={perfumes} />}
