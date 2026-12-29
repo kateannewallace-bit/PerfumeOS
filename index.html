@@ -2943,6 +2943,10 @@ const CATEGORIES = [
   keys:{"cherry":8,"cherry accord":8,"cherry liqueur":9,"black cherry":8,"sour cherry":8,
         "morello cherry":8,"cherry wine":7,"cherry liquor":9,"cherry pie":7}},
 
+ {name:"Fruitchouli", prio:7.9,
+  gloss:"Sweet fruit on clean modern patchouli — Angel and Coco Mademoiselle's children.",
+  keys:{}}, // hand-assigned only: fruit + patchouli keywords would also catch chypres like Mitsouko
+
  {name:"Conifer & Forest Floor", prio:8,
   gloss:"Fir, pine resin, damp moss, soil, mushroom.",
   keys:{"fir":7,"balsam fir":7,"douglas fir":7,"silver fir":7,"pine":6,"pine needle":7,"spruce":7,
@@ -3079,6 +3083,13 @@ const RECATEGORIZE = {
   "Escentric Molecules — Escentric 03": "Dry Woods & Vetiver",
   "Hermès — Terre d'Hermès": "Citrus-Vetiver",
   "Le Labo — Olibanum 24": "Smoke & Incense",
+  "Mugler — Angel": "Fruitchouli",
+  "Versace — Dylan Blue Pour Femme": "Fruitchouli",
+  "Jacques Fath — Red Shoes": "Fruitchouli",
+  "Penhaligon's — Empressa": "Fruitchouli",
+  "Mugler — Angel Fantasm": "Fruitchouli",
+  "Annick Goutal — Tenue de Soirée": "Fruitchouli",
+  "The Different Company — Une Nuit Magnetique": "Fruitchouli",
   "Victoria Beckham — Suite 302": "Leather", // leather and cigarettes; the cherry is only a fading opening
   // Synced from kate.html (By Genre) — keep the two lists the same.
   "Lempicka Paris — Nectar Solaire": "Tea",
@@ -3114,7 +3125,7 @@ const RECATEGORIZE = {
   "Odette Parfum Co — Prima Rose": "Rose",
   "Tom Ford — Rose de Chine": "Rose",
   "Régime des Fleurs — Dahlia Fog": "Conifer & Forest Floor",
-  "Chanel — Coco Mademoiselle Crush Absolu": "Amber",
+  "Chanel — Coco Mademoiselle Crush Absolu": "Fruitchouli",
   "Tom Ford — Ombré Leather": "Leather",
   "Yves Saint Laurent — Babycat Extrait de Parfum": "Sexy Resinous Powdery",
   "Fugazzi — Miauw Miauw": "Sweet Gourmand",
@@ -3195,7 +3206,7 @@ const RECATEGORIZE = {
   "Sammarco — Alter": "Big, Sexy Tuberose & Jasmine",
   "Universal Flowering — Seduction Theory": "Big, Sexy Tuberose & Jasmine",
   "Diptyque — Eau Rihla": "Leather",
-  "Miller Harris — Myrica Muse": "Tart Fruit",
+  "Miller Harris — Myrica Muse": "Fruitchouli",
   "Penhaligon's — Changing Constance": "Sweet Gourmand",
   "Penhaligon's — Changing Constance Intense": "Sweet Gourmand",
   "BDK — 312 Saint-Honore": "Skin Musk & Ambergris",
@@ -3327,10 +3338,10 @@ const RECATEGORIZE = {
   "Narciso Rodriguez — Narciso ambree": "Amber",
   "Narciso Rodriguez — Musc rose noir": "Rose",
   "Tom Ford — Cafe Rose": "Rose",
-  "Yves Saint Laurent — Mon Paris": "Young Florals",
+  "Yves Saint Laurent — Mon Paris": "Fruitchouli",
   "Tocca — Simone": "Solar",
   "Chanel — 31 Rue Cambon": "Iris",
-  "Miu Miu — Miutine": "Young Florals",
+  "Miu Miu — Miutine": "Fruitchouli",
   "Guerlain — Musc Outreblanc": "Skin Musk & Ambergris",
   "Celine — La Peau nue": "Rice",
   "Chanel — Chance Eau Splendide": "Violet",
@@ -3416,7 +3427,7 @@ const RECATEGORIZE = {
   "BDK — Villa neroli": "Neroli & Orange Blossom",
   "BDK — Ambre Safrano": "Saffron",
   "BDK Parfums — Bouquet de Hongrie": "Tart Fruit",
-  "Bohoboco — Eternal Lily Amber": "Amber",
+  "Bohoboco — Eternal Lily Amber": "Fruitchouli",
   "DS & Durga — Rose Atlantic": "Salt, Stone & Cold Water",
   "Imaginary Authors — In Love with Everything": "Solar",
   "Maison d'Etto — Karat EG": "Earth",
@@ -3436,7 +3447,7 @@ const RECATEGORIZE = {
   "Tocca — Lucia": "Fig",
   "Tocca — Florence": "Big, Sexy Tuberose & Jasmine",
   "Tocca — Stella": "Young Florals",
-  "Louis Vuitton — Attrape-rêves": "Sweet Gourmand",
+  "Louis Vuitton — Attrape-rêves": "Fruitchouli",
   "Guerlain — La Petite Robe Noire": "Lolita Lempicka–Adjacent Gourmands",
   "Acqua di Parma — Colonia": "Bitter Citrus & Cologne",
   "Chloé — Chloé Eau de Parfum": "Young Florals",
@@ -3486,7 +3497,7 @@ const RECATEGORIZE = {
   "Maison Margiela Replica — By the Fireplace": "Smoke & Incense",
   "Diptyque — Philosykos": "Fig",
   "Byredo — Accord Oud": "Sexy Resinous Powdery",
-  "Frederic Malle — Music for a while": "Sweet Gourmand",
+  "Frederic Malle — Music for a while": "Fruitchouli",
   "Penhaligon's — Vra Vra Voom": "Osmanthus",
   "D'Annam — Strawberry Mochi": "Sweet Gourmand",
   "Byredo — Reine de nuit": "Rose",
@@ -7198,7 +7209,7 @@ function WishlistView({ wishlist, onAdd, onRemove }) {
 const BY_GENRE_CATEGORIES = [
   "Rice","Solar","Peach","Tea","Dirty Sexy","Leather","Tart Fruit",
   "Citrus-Vetiver","Saffron","Fig","Geranium","Green Vanilla","Classic Floral Aldehyde",
-  "Osmanthus","Cherry","Conifer & Forest Floor","Big, Sexy Tuberose & Jasmine",
+  "Osmanthus","Cherry","Fruitchouli","Conifer & Forest Floor","Big, Sexy Tuberose & Jasmine",
   "Lolita Lempicka–Adjacent Gourmands","Iris","Violet","Heliotrope","Rose","Earth",
   "Pepper & Spice","Amber","Oud","Sexy Resinous Powdery","Smoke & Incense",
   "Salt, Stone & Cold Water","Skin Musk & Ambergris","Young Florals","Spicy Dry Vanilla",
@@ -9136,7 +9147,7 @@ function characterOf(p, genre) {
   const out = {};
   for (const ax of CHAR_AXES) {
     if (ax.fruitOnly) {
-      const fruity = /fruit/.test((p.family || "").toLowerCase()) || (p.tags || []).includes("fruity") || genre === "Tart Fruit" || genre === "Peach" || genre === "Cherry"
+      const fruity = /fruit/.test((p.family || "").toLowerCase()) || (p.tags || []).includes("fruity") || genre === "Tart Fruit" || genre === "Peach" || genre === "Cherry" || genre === "Fruitchouli"
         || FRUIT_WORDS.filter(w => pfHas(text, w)).length >= 2;
       if (!fruity) { out[ax.k] = null; continue; }
     }
