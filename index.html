@@ -1925,7 +1925,7 @@ const CONFIG = {
   tagline: "Your collection, your way",
   accentColor: "#c8a97e",                     // gold (default). Try "#9b7db8" (lilac), "#8aaa80" (sage)
   publicBinId: "69ed6bc1aaba8821973a433d",    // JSONBin bin ID — legacy, used once to migrate into Supabase
-  buildVersion: "2026-12-30 · Wear Today: Describe It",   // bump on each deploy to confirm the live build
+  buildVersion: "2026-12-30 · Describe It: like a perfume",   // bump on each deploy to confirm the live build
   // Supabase backend (primary). The anon key is public by design (safe to ship in the client).
   supabaseUrl: "https://oxmcgryusgchdodbarhn.supabase.co",
   supabaseKey: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im94bWNncnl1c2djaGRvZGJhcmhuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODI2ODg2NDksImV4cCI6MjA5ODI2NDY0OX0.4hK_nBi0nXhs0sKb_O12jfc2V5fdYFCJI48D6PHszzw",
@@ -9829,12 +9829,78 @@ const DESCRIBE_WORDS = [
 // Everyday words that are also a note, house or family name somewhere in the collection.
 const DESCRIBE_SKIP = new Set("day today all and the for you want wear something anything going with skin water air sun sea notes note accord white black red blue green tea".split(" ").filter(w => !["tea", "green"].includes(w)));
 // Filler, never worth looking up in the comments.
-const DESCRIBE_FILLER = new Set("about above after again almost already also always and any anyone around away back because been before being best better both but can cant come could days did does doing done down each else enough even ever every feel feeling feels find for from get getting give gonna good got great had has have having her here how i'd i'll i'm i've i into it's it its kind know let like little long look looking lot lots love made make makes maybe me mean might mood more most much must my need new nice now off one only our out over own perfume perfumes fragrance scent smell smells smelling please pretty put quite rather ready really right running said say see she should since some someone somewhere sort still stay staying such sure take than that that's the their them then there these they thing things think this those though time today together tomorrow tonight too try under until upon use very wanna want was way wear wearing week well went were what when where which while who why will with would yes yet you your going day all outside inside weather maybe morning afternoon weekend night nights monday tuesday wednesday thursday friday saturday sunday".split(" "));
+const DESCRIBE_FILLER = new Set("about above perfumer perfumery parfum similar reminiscent reminds close than after again almost already also always and any anyone around away back because been before being best better both but can cant come could days did does doing done down each else enough even ever every feel feeling feels find for from get getting give gonna good got great had has have having her here how i'd i'll i'm i've i into it's it its kind know let like little long look looking lot lots love made make makes maybe me mean might mood more most much must my need new nice now off one only our out over own perfume perfumes fragrance scent smell smells smelling please pretty put quite rather ready really right running said say see she should since some someone somewhere sort still stay staying such sure take than that that's the their them then there these they thing things think this those though time today together tomorrow tonight too try under until upon use very wanna want was way wear wearing week well went were what when where which while who why will with would yes yet you your going day all outside inside weather maybe morning afternoon weekend night nights monday tuesday wednesday thursday friday saturday sunday".split(" "));
 const DESCRIBE_NOT = /\b(?:(?:don't|dont|do not) (?:want|like|feel like)(?: (?:anything|something))?|nothing|not|no|without|isn't|avoid|hate|never|less)\b(?: (?:too|very|so|overly|anything|something))*/g;
 
-function parseDescription(text, { vocab, houses, notes, mentions }) {
+// "Like Rose 31": perfumes named in the text. A name of two or more words counts anywhere
+// (unless it's only notes, like "White Musk"); a one-word name (You, Rain, Blanche) needs
+// "like / than / similar to" or its house in front, or to continue such a list.
+const nameWords = x => notNorm(x).split(/[^a-z0-9]+/).filter(Boolean);
+function buildNames(perfumes, vocab) {
+  const m = new Map();
+  for (const p of perfumes) {
+    const ws = nameWords(p.name), k = ws.join(" ");
+    if (k.length < 3) continue;
+    if (!m.has(k)) m.set(k, { k, plain: ws.length < 2 || ws.every(w => vocab.has(w) || DESCRIBE_SKIP.has(w) || DESCRIBE_FILLER.has(w) || DESCRIBE_WORDS.some(([rx]) => rx.test(w))),
+      rx: new RegExp(`(^|[^a-z0-9])${ws.join("[^a-z0-9]+")}(?![a-z0-9])`), ps: [] });
+    m.get(k).ps.push(p);
+  }
+  return [...m.values()].sort((a, b) => b.k.length - a.k.length);
+}
+function findNamed(t, names) {
+  const refs = [];
+  for (const n of names) {
+    const m = n.rx.exec(t); if (!m) continue;
+    const at = m.index + m[1].length;
+    let before = t.slice(0, at), ps = n.ps, housed = false;
+    // "Le Labo Rose 31" / "Rose 31 by Le Labo": take the house along with the name.
+    let after = t.slice(m.index + m[0].length);
+    for (const p of n.ps) {
+      const h = nameWords(p.house).join("[^a-z0-9]+");
+      const b = new RegExp(`(^|[^a-z0-9])${h}[^a-z0-9]*$`).exec(before), a = new RegExp(`^(?: (?:by|from))? \\(?${h}(?![a-z0-9])\\)?`).exec(after);
+      if (!b && !a) continue;
+      housed = true; ps = n.ps.filter(x => x.house === p.house);
+      if (b) before = before.slice(0, b.index + b[1].length); else after = after.slice(a[0].length);
+      break;
+    }
+    if (n.plain && !housed && !/(?:(?:^|[^a-z])(?:like|than|similar to|reminds me of|reminiscent of|close to)(?: my| the)?|\u0001[,/ ]*(?:or|and)?)  *$/.test(before.replace(/\b(?:i|we|do|don't|you|really|also) like\b/g, " "))) continue;
+    const neg = /\b(?:not|nothing|unlike)\b(?: (?:too|much|at all|anything|something))*(?: (?:like|similar to|close to))? *$/.test(before);
+    refs.push({ ps, neg });
+    t = `${before.replace(/\b(?:not|nothing|unlike)\b[^,.;]*$/, x => neg ? " " : x)}\u0001 ${after}`;   // \u0001 marks where a name was
+  }
+  return { t: t.replace(/\u0001/g, " "), refs };
+}
+
+// How alike two perfumes are, on the same evidence as "Your take": shared notes (rare
+// ones and main ones count more), accords, perfumer, genre and the character lines.
+function buildAlike(entries, extra) {
+  const all = [...entries.map(e => e.p), ...extra], df = new Map(), feats = new Map();
+  for (const p of all) { const f = matchFeatures(p); feats.set(p.id, f); for (const k of f.keys()) df.set(k, (df.get(k) || 0) + 1); }
+  const idf = k => Math.min(3.5, Math.log((all.length + 1) / ((df.get(k) || 0) + 1)));
+  const people = p => ("" + (p.perfumer || "")).toLowerCase().split(/\s*(?:,|&|\band\b|\/)\s*/).filter(x => x.length > 3);
+  return (a, b) => {
+    const fa = feats.get(a.id), fb = feats.get(b.id);
+    let ta = 0, tb = 0, sa = 0, sb = 0;
+    for (const [k, v] of fa) { const w = v * idf(k); ta += w; if (fb.has(k)) sa += w; }
+    for (const [k, v] of fb) { const w = v * idf(k); tb += w; if (fa.has(k)) sb += w; }
+    const accB = accordsOf(b), pb = people(b);
+    return (ta ? sa / ta : 0) * (0.5 + 0.5 * (tb ? sb / tb : 0)) + 0.3 * [...accordsOf(a)].filter(x => accB.has(x)).length
+      + (people(a).some(x => pb.includes(x)) ? 0.15 : 0) + (a._genre && a._genre === b._genre ? 0.05 : 0) + 0.8 * Math.max(0, charSim(a.character, b.character) - 0.6);
+  };
+}
+// softer, sweeter, cozier → soft, sweet, cozy
+const DESCRIBE_ER = { softer: "soft", gentler: "gentle", lighter: "light", airier: "airy", darker: "dark", brighter: "bright", warmer: "warm", colder: "fresh", cooler: "fresh", fresher: "fresh", cleaner: "clean", dirtier: "dirty", sweeter: "sweet", heavier: "heavy", denser: "dense", richer: "rich", quieter: "quiet", louder: "loud", stronger: "strong", bolder: "bold", crisper: "crisp", sharper: "sharp", cozier: "cozy", cosier: "cosy", smokier: "smoky", woodier: "woody", spicier: "spicy", fruitier: "fruity", weirder: "weird", simpler: "simple", tarter: "tart", moodier: "moody", sexier: "sexy" };
+
+function parseDescription(text, { vocab, houses, notes, mentions, names }) {
   const out = { feel: {}, want: [], avoid: [], main: [], tried: null, house: null, yes: [], no: [], say: [], look: [], named: [] };
   let t = " " + notNorm(text).replace(/\s+/g, " ") + " ";
+  const { t: rest, refs } = findNamed(t, names);
+  t = rest;
+  const like = refs.filter(x => !x.neg), refHouses = new Set(refs.flatMap(x => x.ps.map(p => notNorm(p.house))));
+  // Next to a named perfume, "softer" / "less sweet" / "more smoky" mean compared with it.
+  let compared = false;
+  t = t.replace(/[a-z]+er\b/g, w => { if (!Object.hasOwn(DESCRIBE_ER, w)) return w; compared = true; return DESCRIBE_ER[w]; });
+  if (/\b(?:more|less)\b/.test(t)) compared = true;
   const triedRx = [[/\b(?:haven't|have not|not|never) (?:yet )?(?:tried|worn)(?: yet)?\b|\buntried\b|\bsomething new\b/g, false], [/\b(?:old )?favou?rites?\b|\bsomething i love\b/g, true]];
   for (const [rx, v] of triedRx) if (rx.test(t)) { out.tried = v; t = t.replace(rx, " "); }
   // "not woody, sugary or smoky" is one list, so the "not" covers all of it.
@@ -9857,12 +9923,13 @@ function parseDescription(text, { vocab, houses, notes, mentions }) {
         if (hit) { learn(hit[1], neg); used = n; }
         else if (!DESCRIBE_SKIP.has(g) && g.length > 2) {
           const v = vocab.has(g) ? g : vocab.has(g.replace(/s$/, "")) ? g.replace(/s$/, "") : null;
-          if (v && houses.has(v) && !notes.has(v) && !neg) { out.house = v; out.yes.push(v); used = n; }
+          if (v && refHouses.has(v)) used = n;   // the named perfume's own house
+          else if (v && houses.has(v) && !notes.has(v) && !neg) { out.house = v; out.yes.push(v); used = n; }
           else if (v) { if (!neg) out.named.push(v); learn({ l: v, want: [v, v], avoid: [v], say: textRx(v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) }, neg); used = n; }
         }
       }
       // Not a word it knows: look for it in the comments, if it turns up there but isn't everywhere.
-      if (!used && ws[i].length > 3 && !DESCRIBE_FILLER.has(ws[i]) && !DESCRIBE_SKIP.has(ws[i])) {
+      if (!used && ws[i].length > 3 && !DESCRIBE_FILLER.has(ws[i]) && !DESCRIBE_SKIP.has(ws[i]) && ![...refHouses].some(h => h.split(" ").includes(ws[i]))) {
         const rx = textRx(ws[i].replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "s?"), n = mentions(rx);
         if (n > 0 && n <= 80) { out.look.push((neg ? "not " : "") + ws[i]); out.say.push({ rx, neg, own: true }); }
       }
@@ -9879,6 +9946,13 @@ function parseDescription(text, { vocab, houses, notes, mentions }) {
     read(clause.slice(from), neg);
   }
   for (const k in feels) out.feel[k] = feels[k].reduce((a, b) => a + b, 0) / feels[k].length;
+  out.like = like.map(x => x.ps); out.unlike = refs.filter(x => x.neg).map(x => x.ps);
+  if (like.length && compared) for (const k in out.feel) {
+    const vals = like.map(x => x.ps[0].character && x.ps[0].character[k]).filter(v => v != null);
+    if (vals.length) out.feel[k] = Math.max(0, Math.min(10, vals.reduce((a, b) => a + b, 0) / vals.length + (out.feel[k] - 5)));
+  }
+  // "Rose 31 but less sweet" asks for less of it, not none, so only the feel moves.
+  if (like.length && compared) { out.avoid = out.avoid.filter(w => w !== "sweet gourmand"); }
   // Ruling something out beats anything that would have pulled it in.
   out.named = out.named.filter(w => !out.avoid.includes(w));
   out.want = out.want.filter(w => !out.avoid.includes(w) && !out.main.includes(w));
@@ -9895,7 +9969,7 @@ function saidIn(sentences, rx) {
 }
 const sentencesOf = xs => xs.flatMap(x => ("" + (x || "")).replace(/([.!?])\s+/g, "$1\n").split(/\n+/)).map(x => x.trim()).filter(Boolean);
 
-function describeSearch(entries, q) {
+function describeSearch(entries, q, alike) {
   const axes = CHAR_AXES.filter(ax => q.feel[ax.k] != null);
   const want = [...new Set(q.want)], main = new Set(q.main);
   const rated = p => p.rating != null && p.rating !== "" && !isNaN(+p.rating);
@@ -9907,11 +9981,25 @@ function describeSearch(entries, q) {
     .filter(e => !noSweet || !(e.p.character && e.p.character.sweet >= 7))
     .filter(e => !main.size || ![...(e.p.primary || []).map(notNorm), ...notNorm(e.p.name).split(" ")].some(x => main.has(x)));
   // Naming a note means it should be in there, unless nothing left has it.
-  const withNote = q.named.length ? fits.filter(e => q.named.some(w => isKindOf(e, w))) : [];
-  const onlyLook = !axes.length && !want.length && q.look.some(w => !w.startsWith("not "));
+  // (With a perfume to go by, a named note is only a plus.)
+  const withNote = q.named.length && !q.like.length ? fits.filter(e => q.named.some(w => isKindOf(e, w))) : [];
+  const onlyLook = !q.like.length && !axes.length && !want.length && q.look.some(w => !w.startsWith("not "));
   // With only a feel or two to go on, they shouldn't drown out everything else.
   const nearW = Math.min(12, 6 + 2 * axes.length);
-  return (withNote.length ? withNote : fits)
+  const pick = withNote.length ? withNote : fits;
+  // Close to any of the perfumes she named. They stay in the running themselves, a step
+  // behind their nearest match, so naming one doesn't just hand it straight back.
+  const sims = new Map(), refIds = new Set(q.like.flat().map(p => p.id));
+  if (q.like.length) {
+    const near1 = (e, groups) => groups.map(ps => Math.max(...ps.map(r => alike()(r, e.p))));
+    for (const e of pick) if (!refIds.has(e.p.id)) { const xs = near1(e, q.like); sims.set(e.p.id, 0.7 * Math.max(...xs) + 0.3 * xs.reduce((a, b) => a + b, 0) / xs.length); }
+    const best = Math.max(0.01, ...sims.values());
+    for (const [k, v] of sims) sims.set(k, v / best * 14);
+    for (const id of refIds) sims.set(id, 9);
+  }
+  const unIds = new Set(q.unlike.flat().map(p => p.id));
+  return pick
+    .filter(e => !unIds.has(e.p.id))
     .map(e => {
       const { p } = e, prim = (p.primary || []).map(notNorm);
       const hits = want.reduce((s, w) => s + (isKindOf(e, w) ? (prim.includes(w) ? 1.5 : 1) * (q.want.filter(x => x === w).length > 1 ? 2 : 1) : 0), 0);
@@ -9929,7 +10017,8 @@ function describeSearch(entries, q) {
       }
       said = Math.min(said, 5);
       if (onlyLook && said <= 0) return null;
-      return { p, quote, score: said + near * nearW + Math.min(hits, 4) * 1.5 + ((rated(p) ? +p.rating : (p.take ?? 7.5)) - 7) * 1.2 + (p.isOverworn ? -3 : 0) };
+      const off = q.unlike.length ? Math.max(...q.unlike.flat().map(r => alike()(r, p))) * 8 : 0;
+      return { p, quote, named: refIds.has(p.id), score: (sims.get(p.id) || 0) - off + said + near * nearW + Math.min(hits, 4) * 1.5 + ((rated(p) ? +p.rating : (p.take ?? 7.5)) - 7) * 1.2 + (p.isOverworn ? -3 : 0) };
     })
     .filter(Boolean).sort((a, b) => b.score - a.score);
 }
@@ -9946,11 +10035,13 @@ function DescribeView({ perfumes, wearStats, onSelect }) {
     const vocab = new Set(), houses = new Set(), notes = new Set();
     for (const e of entries) { houses.add(notNorm(e.p.house)); for (const n of [...e.notes, ...e.fams]) notes.add(notNorm(n)); for (const k of [...e.notes, ...e.fams, e.genre, e.p.house]) vocab.add(notNorm(k)); }
     const texts = entries.map(e => notNorm([...e.mine, ...e.take].join(" ")));
-    return { vocab, houses, notes, mentions: rx => texts.filter(x => x.search(rx) >= 0).length };
+    return { vocab, houses, notes, names: buildNames(perfumes, vocab), mentions: rx => texts.filter(x => x.search(rx) >= 0).length };
   }, [entries]);
+  // Worked out the first time a perfume is named, then kept.
+  const alike = useMemo(() => { let f; return () => f || (f = buildAlike(entries, perfumes.filter(p => !entries.some(e => e.p.id === p.id)))); }, [entries]);
   const q = useMemo(() => asked ? parseDescription(asked, known) : null, [asked, known]);
-  const understood = q && (q.yes.length || q.no.length || q.look.length || q.tried != null);
-  const found = useMemo(() => understood ? describeSearch(entries, q) : [], [entries, q]);
+  const understood = q && (q.yes.length || q.no.length || q.look.length || q.like.length || q.unlike.length || q.tried != null);
+  const found = useMemo(() => understood ? describeSearch(entries, q, alike) : [], [entries, q]);
   const go = () => { _describeText = text.trim(); setAsked(_describeText); };
   return <div>
     <form onSubmit={e => { e.preventDefault(); go(); }} style={{ marginBottom: 20 }}>
@@ -9959,16 +10050,18 @@ function DescribeView({ perfumes, wearStats, onSelect }) {
         placeholder="It's cold and raining and I'm home all day. Something soft and cozy, but not woody or sugary…" />
       <button type="submit" className="btn-primary" disabled={!text.trim()}>Find a match</button>
     </form>
-    {q && !understood && <div className="empty">I didn't recognize any of that. Try words like cozy, bright, quiet or smoky, or name a note.</div>}
+    {q && !understood && <div className="empty">I didn't recognize any of that. Try words like cozy, bright, quiet or smoky, or name a note or a perfume.</div>}
     {understood && <div role="status" className="ask-heard">
+      {q.like.length > 0 && <div><strong>Like:</strong> {q.like.map(ps => `${ps[0].house} ${ps[0].name}`).join(", ")}</div>}
+      {q.unlike.length > 0 && <div><strong>Not like:</strong> {q.unlike.map(ps => `${ps[0].house} ${ps[0].name}`).join(", ")}</div>}
       {q.yes.length > 0 && <div><strong>Looking for:</strong> {q.yes.join(", ")}</div>}
       {q.no.length > 0 && <div><strong>Not:</strong> {q.no.join(", ")}</div>}
       {q.look.length > 0 && <div><strong>Searching your comments and takes for:</strong> {q.look.join(", ")}</div>}
       {q.tried != null && <div><strong>Only:</strong> {q.tried ? "ones you've tried" : "ones you haven't tried"}</div>}
     </div>}
     {understood && !found.length && <div className="empty">Nothing fits all of that. Try ruling out less.</div>}
-    <div className="grid">{found.slice(0, 12).map(({ p, quote }, i) => <div key={p.id}>
-      <Card p={p} onClick={onSelect} annotation={i === 0 ? "✦ Closest match" : p.tried ? null : "Untried"} />
+    <div className="grid">{found.slice(0, 12).map(({ p, quote, named }, i) => <div key={p.id}>
+      <Card p={p} onClick={onSelect} annotation={named ? "You named this one" : i === 0 ? "✦ Closest match" : p.tried ? null : "Untried"} />
       {quote && <p className="describe-quote">{quote.length > 200 ? quote.slice(0, 200).trim() + "…" : quote}</p>}
     </div>)}</div>
   </div>;
